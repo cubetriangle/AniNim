@@ -1,0 +1,134 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[macro_use]
+mod fxlog;
+mod gpu_fx;
+mod gpu_view;
+mod addons;
+mod app;
+mod areas;
+mod assoc;
+mod autosave;
+mod brush_engine;
+mod brush_import;
+mod brush_library;
+mod brush_panel;
+mod canvas;
+mod color_picker;
+mod curve;
+mod curve_editor;
+mod dialogs;
+mod dpi;
+mod export_view;
+mod groups;
+mod icon_data;
+mod icons;
+mod io;
+mod loading;
+mod logo;
+mod logo_pixels;
+mod layer_clip;
+mod loop_tool;
+mod media;
+mod model;
+mod modifier_panel;
+mod modifiers;
+mod node_editor;
+mod node_fx;
+mod node_layout;
+mod node_stack;
+mod panels;
+mod popup;
+mod prefs;
+mod raster_tools;
+mod reference;
+mod render;
+mod repeat;
+mod rig;
+mod pegs;
+mod pies;
+mod place;
+mod script;
+mod styles;
+mod lua;
+mod python;
+mod sheet;
+mod store;
+mod shortcuts;
+mod tablet;
+mod theme;
+mod through;
+mod timeline;
+mod toonz;
+mod tools;
+mod typed;
+mod vector_tools;
+mod widgets;
+
+use eframe::{egui_wgpu::WgpuConfiguration, wgpu, Renderer};
+
+/// Vulkan only. With its default set, wgpu also initialises OpenGL while choosing an adapter,
+/// and AMD's OpenGL driver (atio6axx.dll) crashes there on hybrid AMD + NVIDIA laptops.
+fn backends() -> wgpu::Backends {
+    wgpu::util::backend_bits_from_env().unwrap_or(wgpu::Backends::VULKAN)
+}
+
+fn has_adapter() -> bool {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: backends(), ..Default::default() });
+    !instance.enumerate_adapters(backends()).is_empty()
+}
+
+/// A panic is written to `%APPDATA%/AniNim/crash.log` with its backtrace: started without a
+/// console, the app would otherwise close and leave nothing behind.
+fn crash_log() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let trace = std::backtrace::Backtrace::force_capture();
+        let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let thread = std::thread::current().name().unwrap_or("?").to_string();
+        if let Some(dir) = prefs::data_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
+                use std::io::Write;
+                let _ = writeln!(f, "---- crash at unix time {when}, thread '{thread}', version {}
+{info}
+{trace}
+", env!("CARGO_PKG_VERSION"));
+            }
+        }
+        default(info);
+    }));
+}
+
+fn main() -> eframe::Result {
+    prefs::respell_data_dir();
+    crash_log();
+    loading::show();
+    // Decided up front: winit allows one event loop per process, so a failed run cannot be retried.
+    let glow = std::env::args().any(|a| a == "--glow") || !has_adapter();
+    let viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("AniNim")
+        .with_app_id("AniNim")
+        .with_icon(logo::window_icon())
+        .with_min_inner_size(areas::MIN_SIZE);
+    // On Windows, `place` puts the window in its place: maximised from here, it would show empty
+    // while the graphics card starts, and at the size given here instead of the whole screen.
+    #[cfg(not(windows))]
+    let viewport = viewport.with_inner_size(place::RESTORED).with_maximized(true);
+    let options = eframe::NativeOptions {
+        renderer: if glow { Renderer::Glow } else { Renderer::Wgpu },
+        wgpu_options: WgpuConfiguration {
+            supported_backends: backends(),
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            // One frame in flight, not two: what is drawn under the pointer (the brush outline,
+            // a stroke) reaches the screen a frame or two sooner and keeps up with the system
+            // cursor. Still in step with the display, so nothing tears.
+            present_mode: wgpu::PresentMode::AutoVsync,
+            desired_maximum_frame_latency: Some(1),
+            ..Default::default()
+        },
+        viewport,
+        ..Default::default()
+    };
+    eframe::run_native("AniNim", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}

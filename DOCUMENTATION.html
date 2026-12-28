@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AniNim : documentation</title>
+<style>
+@font-face { font-family: Inter; src: url("app/assets/fonts/Inter.ttf"); font-weight: 100 900; }
+:root { color-scheme: dark; --bg: #1b1b1b; --panel: #282828; --card: #313131; --line: #464646; --row: #383838; --text: #e6e6e6; --soft: #c4c4c4; --dim: #a0a0a0; --strong: #fff; --under: #8a8a8a; --here: #6a6a6a; }
+:root[data-theme="light"] { color-scheme: light; --bg: #f6f6f6; --panel: #fff; --card: #ebebeb; --line: #cfcfcf; --row: #e4e4e4; --text: #1f1f1f; --soft: #3d3d3d; --dim: #666; --strong: #000; --under: #9a9a9a; --here: #5f5f5f; }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 20px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 Inter, "Segoe UI", system-ui, sans-serif; }
+nav { position: fixed; inset: 12px auto 12px 12px; width: 284px; display: flex; flex-direction: column; background: var(--panel); border-radius: 16px; padding: 14px; }
+nav input { font: inherit; font-size: 13.5px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; width: 100%; }
+nav input:focus, a:focus-visible { outline: 2px solid #9a9a9a; outline-offset: 1px; }
+.top { display: flex; gap: 8px; }
+.top input { flex: 1; min-width: 0; }
+#theme { flex: none; width: 36px; display: grid; place-items: center; padding: 0; color: var(--soft); background: var(--card); border: 0; border-radius: 10px; cursor: pointer; }
+#theme:hover { color: var(--strong); }
+#theme:focus-visible { outline: 2px solid #9a9a9a; outline-offset: 1px; }
+#theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root:not([data-theme="light"]) #theme .moon, :root[data-theme="light"] #theme .sun { display: none; }
+#count { font-size: 12px; color: var(--dim); min-height: 20px; margin: 4px 4px 0; }
+#toc { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#toc p { margin: 14px 8px 4px; font-size: 12px; color: var(--dim); }
+#toc a { display: block; padding: 4px 9px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 13.5px; line-height: 1.4; }
+#toc a.l3 { padding-left: 23px; font-size: 12.5px; color: var(--dim); }
+#toc a:hover { background: var(--card); color: var(--strong); }
+#toc a.here { background: var(--here); color: #fff; }
+main { margin-left: 308px; padding: 26px 44px 120px; max-width: 1080px; }
+main > p, main > ul, main > ol { max-width: 76ch; }
+h1 { font-size: 30px; line-height: 1.25; margin: 20px 0 12px; }
+h1:not(:first-of-type) { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--line); }
+h2 { font-size: 22px; line-height: 1.3; margin: 52px 0 10px; }
+h3 { font-size: 16.5px; margin: 30px 0 6px; }
+p { margin: 10px 0; }
+ul, ol { padding-left: 24px; margin: 10px 0; }
+li { margin: 5px 0; }
+a { color: var(--strong); text-decoration-color: var(--under); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--strong); }
+code { font: 0.88em/1.5 "Cascadia Mono", Consolas, monospace; background: var(--card); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+pre { background: var(--panel); border-radius: 12px; padding: 14px 16px; overflow-x: auto; margin: 14px 0; }
+pre code { background: none; padding: 0; font-size: 13px; line-height: 1.6; overflow-wrap: normal; }
+.table { overflow-x: auto; margin: 14px 0; background: var(--panel); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.55; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; }
+th { color: var(--dim); font-weight: 500; font-size: 13px; }
+tbody tr { border-top: 1px solid var(--row); }
+td:first-child { min-width: 130px; }
+figure { margin: 18px 0 22px; }
+figure a { display: inline-block; max-width: 100%; }
+figure img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
+figcaption { margin-top: 7px; font-size: 13px; line-height: 1.5; color: var(--dim); max-width: 76ch; }
+mark { background: #ffa83c; color: #1b1b1b; border-radius: 3px; }
+[hidden] { display: none !important; }
+@media (max-width: 860px) { nav { position: static; width: auto; margin: 12px; max-height: 45vh; } main { margin: 0; padding: 8px 18px 80px; } }
+@media print { nav { display: none; } main { margin: 0; } :root, :root[data-theme] { --bg: #fff; --row: #ccc; --strong: #000; --panel: #f4f4f4; --card: #eee; --text: #111; --soft: #222; --dim: #555; --line: #ccc; } a { color: #111; } }
+</style>
+<script>
+// Before anything is drawn: the choice made last, or what the computer uses.
+try { document.documentElement.dataset.theme = localStorage.getItem('aninim-doc-theme'); } catch {}
+if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+</script>
+</head>
+<body>
+<nav aria-label="Sommaire">
+<div class="top">
+<input id="find" type="search" placeholder="Rechercher" aria-label="Rechercher dans la page">
+<button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></g></svg></button>
+</div>
+<div id="count" role="status"></div>
+<div id="toc">
+<a href="addons/guide.html">Guide des addons</a>
+<p>Utiliser AniNim</p>
+<a class="l2" href="#1-lancer-lapplication">1. Lancer l'application</a>
+<a class="l2" href="#2-linterface">2. L'interface</a>
+<a class="l3" href="#les-pages">Les pages</a>
+<a class="l3" href="#les-panneaux">Les panneaux</a>
+<a class="l3" href="#la-barre-doutils">La barre d'outils</a>
+<a class="l3" href="#se-déplacer">Se déplacer</a>
+<a class="l3" href="#répéter">Répéter la dernière opération</a>
+<a class="l3" href="#les-boutons-daffichage-du-viewport">Les boutons d'affichage du viewport</a>
+<a class="l2" href="#3-documents-et-fichiers">3. Documents et fichiers</a>
+<a class="l3" href="#lécran-daccueil">L'écran d'accueil</a>
+<a class="l3" href="#régler-le-document">Régler le document</a>
+<a class="l3" href="#les-fichiers-de-scène">Les fichiers de scène</a>
+<a class="l3" href="#sauvegarde-automatique">La sauvegarde automatique</a>
+<a class="l2" href="#4-les-calques">4. Les calques</a>
+<a class="l3" href="#les-trois-types">Les trois types</a>
+<a class="l3" href="#créer-et-organiser">Créer et organiser</a>
+<a class="l3" href="#le-panneau-color">Le panneau Color</a>
+<a class="l3" href="#styles-et-palette">Styles et palette</a>
+<a class="l3" href="#animer-une-couleur">Animer une couleur</a>
+<a class="l3" href="#parenter">Parenter</a>
+<a class="l2" href="#5-dessiner--outils-et-pinceaux">5. Dessiner : outils et pinceaux</a>
+<a class="l3" href="#les-27-outils">Les 27 outils</a>
+<a class="l3" href="#pinceau-et-gomme">Pinceau et gomme</a>
+<a class="l3" href="#la-pression-du-stylet">Le stylet : pression et inclinaison</a>
+<a class="l3" href="#les-formes">Les formes</a>
+<a class="l3" href="#le-pot-de-peinture">Le pot de peinture</a>
+<a class="l3" href="#les-pinceaux">Les pinceaux</a>
+<a class="l2" href="#6-timeline-et-xsheet">6. Timeline et Xsheet</a>
+<a class="l3" href="#sélectionner-et-déplacer">Sélectionner et déplacer</a>
+<a class="l3" href="#expositions">Expositions</a>
+<a class="l3" href="#les-boucles">Les boucles</a>
+<a class="l3" href="#lecture">Lecture</a>
+<a class="l2" href="#7-onion-skin-et-light-table">7. Onion skin et light table</a>
+<a class="l3" href="#onion-skin">Onion skin</a>
+<a class="l3" href="#out-of-peg">Out of peg</a>
+<a class="l3" href="#light-table">Light table</a>
+<a class="l2" href="#8-animer--transformations-et-courbes">8. Animer : transformations et courbes</a>
+<a class="l3" href="#loutil-animate">L'outil Animate</a>
+<a class="l3" href="#poser-des-clés">Poser des clés</a>
+<a class="l3" href="#le-graph-editor">Le Graph Editor</a>
+<a class="l3" href="#le-panneau-curve">Le panneau Curve</a>
+<a class="l3" href="#les-modificateurs">Les modificateurs</a>
+<a class="l2" href="#9-le-compositeur-et-les-effets">9. Le compositeur et les effets</a>
+<a class="l3" href="#le-merge">Les calques et le Merge</a>
+<a class="l3" href="#les-groupes">Les groupes</a>
+<a class="l3" href="#gestes">Gestes</a>
+<a class="l3" href="#les-nodes">Les nodes</a>
+<a class="l3" href="#les-17-modes-de-fusion">Les 17 modes de fusion</a>
+<a class="l3" href="#verrouillage-alpha">Verrouillage alpha</a>
+<a class="l3" href="#ce-que-montre-le-viewport">Ce que montre le viewport</a>
+<a class="l3" href="#addons">Addons</a>
+<a class="l2" href="#10-importer-et-exporter">10. Importer et exporter</a>
+<a class="l3" href="#importer">Importer</a>
+<a class="l3" href="#exporter">Exporter</a>
+<a class="l2" href="#11-préférences">11. Préférences</a>
+<a class="l3" href="#thèmes">Thèmes</a>
+<a class="l2" href="#12-raccourcis-clavier">12. Raccourcis clavier</a>
+<a class="l3" href="#lecture-2">Lecture</a>
+<a class="l3" href="#calques-et-dessins">Calques et dessins</a>
+<a class="l3" href="#fichier-édition-et-affichage">Fichier, édition et affichage</a>
+<a class="l3" href="#outils">Outils</a>
+<a class="l3" href="#touches-fixes">Touches fixes</a>
+<p>Comprendre et maintenir le projet</p>
+<a class="l2" href="#13-dossiers-et-données">13. Dossiers et données</a>
+<a class="l3" href="#dans-le-projet">Dans le projet</a>
+<a class="l3" href="#les-réglages-dans-appdataaninim">Les réglages, dans %APPDATA%\AniNim</a>
+<a class="l3" href="#le-format-anm">Le format .anm</a>
+<a class="l3" href="#les-dessins-en-mémoire">Les dessins en mémoire</a>
+<a class="l2" href="#14-le-code">14. Le code</a>
+<a class="l3" href="#les-modules">Les modules</a>
+<a class="l3" href="#comment-une-image-avec-effets-est-calculée">Comment une image avec effets est calculée</a>
+<a class="l3" href="#compiler">Compiler</a>
+<a class="l3" href="#tester">Tester</a>
+<a class="l3" href="#pièges-connus">Pièges connus</a>
+<a class="l2" href="#15-limites-problèmes-ouverts-et-idées">15. Limites, problèmes ouverts et idées</a>
+<a class="l3" href="#problèmes-ouverts">Problèmes ouverts</a>
+<a class="l3" href="#à-confirmer-à-lusage">À confirmer à l'usage</a>
+<a class="l3" href="#limites-actuelles">Limites actuelles</a>
+<a class="l3" href="#licence">Licence</a>
+<a class="l2" href="#16-historique">16. Historique</a>
+<a class="l3" href="#les-étapes">Les étapes</a>
+<a class="l3" href="#les-choix-à-retenir">Les choix à retenir</a>
+</div>
+</nav>
+<main>
+
+<h1 id="aninim--documentation">AniNim : documentation</h1>
+<p>AniNim est un studio d'animation 2D pour Windows, écrit en Rust. Il reprend la logique de Tahoma2D (niveaux, Xsheet, expositions, palettes), l'interface et l'éditeur de courbes de Blender, et des pinceaux inspirés de Procreate.</p>
+<p>Cette documentation décrit l'application telle qu'elle est dans la <strong>version 0.2.61</strong> du 28 décembre 2026. Elle est tenue à jour à chaque modification. Quand une fonction a changé en cours de route, seul le comportement actuel est décrit ; les étapes sont dans l'<a href="#16-historique">historique</a>.</p>
+<p>Les noms des menus et des boutons sont donnés en anglais, comme dans l'application.</p>
+
+<h1 id="utiliser-aninim">Utiliser AniNim</h1>
+
+<h2 id="1-lancer-lapplication">1. Lancer l'application</h2>
+<p>Télécharge la dernière version dans la page Releases du projet sur GitHub et lance <code>AniNim-…-setup.exe</code>. L'installeur ne demande pas de droits d'administrateur : il ajoute AniNim au menu Démarrer et lui associe les scènes. Il n'est pas signé, donc Windows peut afficher « éditeur inconnu ». Pour désinstaller, passe par les paramètres de Windows : tes scènes restent, et tes réglages aussi, sauf si tu demandes de les supprimer.</p>
+<ul>
+<li><strong>Rien à installer à côté :</strong> les icônes, la police et le logo sont dans l'exe.</li>
+<li><strong>Écran de chargement :</strong> pendant qu'AniNim démarre, le logo de l'interface s'affiche seul au centre de l'écran, avec le nom AniNim et le numéro de version en petit en bas à gauche, et rien autour. La fenêtre apparaît ensuite d'un coup, déjà dessinée et à sa taille.</li>
+<li><strong>Place de la fenêtre :</strong> la première fois, elle remplit l'écran principal. Ensuite, elle reprend la position et la taille qu'elle avait à la fermeture, agrandie ou non, sur le même écran. Si cet écran n'est plus branché, elle s'ouvre dans un écran visible.</li>
+<li><strong>ffmpeg</strong> est nécessaire pour importer des JPEG, TIFF, vidéos et sons, et pour exporter en JPEG, MP4, ProRes et WebM. AniNim le cherche à côté de l'exe, puis dans le PATH, puis dans <code>C:\Program Files\ffmpeg\bin</code>. Le PNG, le TIFF (export) et le GIF s'en passent.</li>
+<li><strong>Double-clic sur une scène :</strong> au lancement, AniNim associe les fichiers <code>.anm</code> et <code>.t2rs</code> à ton compte Windows. Une case des préférences permet de l'annuler.</li>
+<li><strong>Mode de secours :</strong> l'option <code>--glow</code> force OpenGL. C'est un dernier recours : le pilote OpenGL d'AMD a déjà fait planter l'application sur ce PC.</li>
+</ul>
+
+<h2 id="2-linterface">2. L'interface</h2>
+<figure><a href="doc-images/interface.png"><img src="doc-images/interface.png" width="1500" height="950" alt="La fenêtre d'AniNim sur la page Draw" loading="lazy"></a><figcaption>La page Draw : les menus et les pages en haut, les couleurs et les pinceaux à gauche, les outils à côté, l'image au centre, la timeline en bas. Clique sur une image pour l'agrandir.</figcaption></figure>
+
+<h3 id="les-pages">Les pages</h3>
+<p>Quatre pages ont chacune leur propre disposition de panneaux, gardée d'une session à l'autre.</p>
+<div class="table"><table>
+<thead><tr><th>Page</th><th>Raccourci</th><th>Panneaux par défaut</th></tr></thead>
+<tbody>
+<tr><td>Draw</td><td><code>F1</code></td><td>Color et Brushes à gauche, Timeline en bas</td></tr>
+<tr><td>Xsheet</td><td><code>F2</code></td><td>Color et Brushes à gauche, Xsheet vertical à droite</td></tr>
+<tr><td>Animate</td><td><code>F3</code></td><td>Stage et Properties à gauche, Graph Editor et Curve en bas</td></tr>
+<tr><td>Compose</td><td><code>F4</code></td><td>Timeline en bas, toute la place restante va aux nodes</td></tr>
+</tbody>
+</table></div>
+<p>En haut, dans l'ordre : les menus, les pages, les réglages de l'outil (Tool Properties), puis le panneau de droite. Les réglages d'affichage du viewport sont juste en dessous.</p>
+
+<h3 id="les-panneaux">Les panneaux</h3>
+<p>Il y en a onze : Color, Brushes, Properties, Stage, Scene, Curve, Node, Timeline, Xsheet, Graph Editor et Onion skin.</p>
+<ul>
+<li><strong>Afficher ou masquer :</strong> menu <strong>Window</strong>. La case est cochée quand le panneau est à l'écran. Un panneau rouvert revient là où il était.</li>
+<li><strong>Placer :</strong> à gauche, à droite, en bas, ou dans une fenêtre flottante. Glisse un panneau par son titre pour le déplacer ou l'empiler, ou clic droit sur le titre.</li>
+<li><strong>Déplacer une fenêtre :</strong> attrape-la par le haut, sur sa barre de titre. Le reste de la fenêtre ne la déplace jamais. Toutes les fenêtres se déplacent ainsi, les préférences et les boîtes de dialogue comprises.</li>
+<li><strong>Redimensionner :</strong> le bord intérieur règle la largeur de la pile, le bord du bas la hauteur du panneau.</li>
+<li><strong>Remplir la hauteur :</strong> une pile va toujours du haut jusqu'à la timeline. Si un panneau rétrécit ou si la fenêtre change de taille, la place libre va aux panneaux qui ont encore du contenu à montrer, sinon au dernier panneau ouvert.</li>
+<li><strong>Revenir au départ :</strong> <strong>File &gt; Reset layout</strong> remet les panneaux du tableau ci-dessus. Les autres panneaux (Scene, Node…) s'ouvrent par le menu <strong>Window</strong>.</li>
+</ul>
+<figure><a href="doc-images/menu-window.png"><img src="doc-images/menu-window.png" width="330" height="495" alt="Le menu Window ouvert" loading="lazy"></a><figcaption>Le menu Window : une case par panneau.</figcaption></figure>
+
+<p><strong>Cases à cocher :</strong> un carré au contour clair quand l'option est inactive, rempli de la couleur d'accent avec une coche quand elle est active. Les ronds servent à choisir une seule option parmi plusieurs. Cliquer sur le texte fonctionne aussi.</p>
+
+<h3 id="la-barre-doutils">La barre d'outils</h3>
+<ul>
+<li>Clic droit : choisir et réordonner les outils ou les groupes affichés.</li>
+<li>Glisser un outil sur un autre : changer leur ordre.</li>
+<li>Bord droit : régler de 1 à 8 colonnes. Un double-clic revient au réglage automatique.</li>
+</ul>
+
+<h3 id="se-déplacer">Se déplacer</h3>
+<div class="table"><table>
+<thead><tr><th>Geste</th><th>Effet</th></tr></thead>
+<tbody>
+<tr><td>Clic milieu et glisser</td><td>Déplacer la vue, partout. Dans la liste des calques et dans celle des pinceaux, faire défiler</td></tr>
+<tr><td><code>Ctrl</code> + clic milieu et glisser</td><td>Zoomer dans le viewport, le compositeur, la Timeline (à droite ou vers le haut : agrandir les images) et le Graph Editor (horizontal : images, vertical : valeurs)</td></tr>
+<tr><td>Molette</td><td>Zoomer</td></tr>
+<tr><td><code>Espace</code> maintenu et glisser</td><td>Déplacer le viewport</td></tr>
+<tr><td><code>0</code></td><td>Recadrer la vue</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="répéter">Répéter la dernière opération</h3>
+<p><code>Ctrl+R</code> refait la dernière opération sur <strong>ce qui est sélectionné maintenant</strong>, à la tête de lecture. Le nom de l'opération est écrit dans le menu <strong>Edit</strong> et dans le clic droit du viewport (<strong>Repeat: …</strong>). Une répétition s'annule comme le reste, avec <code>Ctrl+Z</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Opération</th><th>Ce que fait <code>Ctrl+R</code></th></tr></thead>
+<tbody>
+<tr><td>Commandes sur les calques, les images et les dessins (créer, dupliquer, couper, coller, supprimer, inverser, expositions, boucle, grouper, parenter)</td><td>La même commande sur la sélection</td></tr>
+<tr><td>Déplacer, tourner ou agrandir un calque avec l'outil Animate</td><td>Le même mouvement encore une fois, à partir de la position actuelle</td></tr>
+<tr><td>Déplacer, tourner, agrandir ou retourner une sélection dans le dessin</td><td>Le même mouvement encore une fois</td></tr>
+<tr><td>Trait, gomme, remplissage, forme, texte</td><td>Le même geste au même endroit, par exemple sur une autre image. La couleur est celle choisie maintenant. Un trait se refait sur un calque du même type</td></tr>
+<tr><td>Ajouter un effet, un node ou un modificateur, changer le mode de fusion d'un calque, lancer la commande d'un addon</td><td>La même chose sur le calque, les nodes ou la courbe choisis</td></tr>
+</tbody>
+</table></div>
+<p>Ne comptent pas comme des opérations : les sliders, les clés, l'affichage, les sélections, les gestes à la souris dans la timeline et le Graph Editor, et les outils de retouche des traits (Pinch, Magnet, Tape…). <code>Ctrl+R</code> refait alors l'opération d'avant.</p>
+
+<h3 id="les-boutons-daffichage-du-viewport">Les boutons d'affichage du viewport</h3>
+<p>De gauche à droite : afficher ce qui est <strong>hors du cadre de la caméra</strong>, afficher les <strong>effets</strong> (« effect preview »), onion skin, grille, zones de sécurité, vue en miroir, recadrer, et le niveau de zoom.</p>
+
+<h2 id="3-documents-et-fichiers">3. Documents et fichiers</h2>
+
+<h3 id="lécran-daccueil">L'écran d'accueil</h3>
+<figure><a href="doc-images/accueil.png"><img src="doc-images/accueil.png" width="672" height="690" alt="L'écran d'accueil" loading="lazy"></a><figcaption>Le nouveau document en haut, les scènes récentes en dessous.</figcaption></figure>
+<ul>
+<li><strong>En haut :</strong> le logo, le numéro de version, les formats (HD, Full HD, 4K UHD, Cinema 2K, Scope, Classic 4:3, Square, Vertical) et les réglages du nouveau document.</li>
+<li><strong>En dessous :</strong> les projets récents, en liste ou en grille de vignettes. AniNim en retient 40.</li>
+<li>Glisse le haut, à côté du logo, pour déplacer la fenêtre ; clique à côté pour la fermer.</li>
+</ul>
+
+<h3 id="régler-le-document">Régler le document</h3>
+<p><strong>Edit &gt; Setup Document</strong> change la taille, la cadence et le profil de couleur à tout moment, avec une option pour agrandir les dessins existants. Les profils sont sRGB, Linear sRGB (les calques se mélangent en lumière linéaire), Display P3 et Rec. 709. Les deux derniers ne font que marquer les exports : le viewport ne convertit pas les couleurs.</p>
+<figure><a href="doc-images/document.png"><img src="doc-images/document.png" width="592" height="494" alt="La fenêtre Setup Document" loading="lazy"></a><figcaption>La case du bas agrandit les dessins existants avec le document.</figcaption></figure>
+
+<h3 id="les-fichiers-de-scène">Les fichiers de scène</h3>
+<ul>
+<li><strong><code>.anm</code></strong> est le format d'enregistrement. Les anciens <strong><code>.t2rs</code></strong> s'ouvrent toujours, et « Save » les garde sous leur nom.</li>
+<li><strong>Enregistrer est rapide :</strong> seuls les dessins modifiés depuis la dernière fois sont compressés à nouveau. Une scène d'avant la 0.2.9 est convertie à son premier enregistrement, qui prend un peu plus de temps que les suivants.</li>
+<li><strong>Une scène enregistrée avec la 0.2.9 ou une version plus récente ne s'ouvre plus dans une version plus ancienne.</strong></li>
+<li>La scène retient aussi l'état de travail : image et calque actifs, onion skin, grille, light table, hors-champ, dessin sur image tenue et pinceau en cours.</li>
+<li>Les vidéos et les sons restent <strong>liés</strong> à leur fichier d'origine. S'il a bougé, clic droit puis <strong>Relink</strong>.</li>
+<li><strong>File &gt; Open recent</strong> liste les dernières scènes.</li>
+</ul>
+<p>AniNim prévient avant de fermer ou de remplacer une scène modifiée.</p>
+
+<h3 id="sauvegarde-automatique">La sauvegarde automatique</h3>
+<p>Dès qu'une scène a des changements non enregistrés, AniNim en garde une copie à part, toutes les deux minutes par défaut. <strong>Ton fichier n'est jamais modifié :</strong> seul « Save » y écrit.</p>
+<figure><a href="doc-images/recuperation.png"><img src="doc-images/recuperation.png" width="552" height="262" alt="La fenêtre Recover unsaved work" loading="lazy"></a><figcaption>Après un plantage, les copies sont proposées au lancement suivant.</figcaption></figure>
+<ul>
+<li><strong>Après un plantage ou une coupure de courant :</strong> au lancement, « Recover » rouvre la scène telle qu'elle était dans la dernière copie. Enregistre-la ensuite pour la garder.</li>
+<li><strong>Où va l'enregistrement :</strong> « Save » remplace le fichier d'origine de la scène. S'il a été enregistré après la copie, la scène récupérée porte le nom « (recovered) » et « Save » demande un nouvel emplacement.</li>
+<li><strong>« Not Now » garde les copies.</strong> Elles restent dans <strong>File &gt; Recover unsaved work</strong>. La corbeille en supprime une, après une confirmation.</li>
+<li><strong>La copie disparaît</strong> quand tu enregistres, quand tu choisis « Don't Save » ou quand tu ouvres une autre scène. Elle ne remplace donc pas une sauvegarde sur un autre disque.</li>
+<li><strong>Réglages :</strong> <strong>Edit &gt; Preferences &gt; System</strong>, pour l'activer ou non et choisir 1, 2, 5, 10, 15 ou 30 minutes. L'heure de la dernière copie y est affichée.</li>
+</ul>
+<p>La copie s'écrit en arrière-plan, sans bloquer le dessin, et jamais pendant un trait. Ce qui a été fait depuis la dernière copie est perdu en cas de plantage.</p>
+
+<h2 id="4-les-calques">4. Les calques</h2>
+
+<h3 id="les-trois-types">Les trois types</h3>
+<div class="table"><table>
+<thead><tr><th>Type</th><th>Pour quoi</th><th>Couleurs</th></tr></thead>
+<tbody>
+<tr><td><strong>Raster</strong></td><td>Pinceaux texturés, peinture, fondus</td><td>Couleur posée directement</td></tr>
+<tr><td><strong>Toon Raster</strong></td><td>Dessin au trait et coloriage, avec les mêmes pinceaux</td><td>Liées à la palette : changer un style recolore tous ses traits</td></tr>
+<tr><td><strong>Vector</strong></td><td>Traits modifiables, nets à toute taille</td><td>Liées à la palette</td></tr>
+</tbody>
+</table></div>
+<p>Le type créé par <code>Alt+N</code> se choisit dans <strong>Preferences &gt; Drawing</strong> (Raster par défaut). Le premier calque, au lancement ou dans un nouveau document, est aussi de ce type.</p>
+
+<h3 id="créer-et-organiser">Créer et organiser</h3>
+<figure><a href="doc-images/menu-calque.png"><img src="doc-images/menu-calque.png" width="750" height="416" alt="Le menu du clic droit sur un calque" loading="lazy"></a><figcaption>Clic droit sur un calque.</figcaption></figure>
+<ul>
+<li>Un nouveau calque apparaît <strong>juste au-dessus du calque sélectionné</strong>, y compris dans un groupe. Si c'est un groupe qui est sélectionné, il se place au-dessus du groupe.</li>
+<li><code>Alt+G</code> crée un groupe, <code>Ctrl+G</code> groupe les calques sélectionnés. Les groupes s'emboîtent. Les modes de fusion de leurs calques agissent sur tout ce qui est dessous, comme sans groupe (voir <a href="#les-groupes">les groupes dans le compositeur</a>).</li>
+<li><code>Ctrl</code> + clic ajoute à la sélection, <code>Maj</code> + clic sélectionne une plage. C'est valable dans la timeline et dans le panneau Stage. Un autre <code>Maj</code> + clic change la plage en repartant du même calque.</li>
+<li><strong>Copier, couper, coller, dupliquer des calques :</strong> place le curseur sur la partie des calques de la timeline ou de la Xsheet, puis <code>Ctrl+C</code>, <code>Ctrl+X</code>, <code>Ctrl+V</code>, et <code>D</code> ou <code>Ctrl+D</code> pour dupliquer. Sur les images, ces touches agissent toujours sur les images. Les mêmes commandes sont dans le clic droit sur un calque ou un groupe.</li>
+<li>Une copie garde les dessins, les clés, les effets, le mode de fusion et le parent. Elle est indépendante de l'original et se place juste au-dessus. Un groupe se copie avec tout son contenu. Les calques copiés peuvent aussi être collés dans une autre scène.</li>
+<li>Glisser réordonne, un double-clic sur le nom renomme.</li>
+<li>Clic droit &gt; <strong>Aspect ratio…</strong> donne au calque son propre format.</li>
+<li>L'en-tête de chaque calque contient son opacité (double-clic pour revenir à 100 %), son mode de fusion, ses effets, son onion skin, son verrou et sa visibilité.</li>
+</ul>
+
+<h3 id="le-panneau-color">Le panneau Color</h3>
+<figure><a href="doc-images/couleurs.png"><img src="doc-images/couleurs.png" width="538" height="576" alt="Le panneau Color en mode Simple puis Advanced" loading="lazy"></a><figcaption>À gauche le mode Simple, à droite le mode Advanced.</figcaption></figure>
+<ul>
+<li><strong>La roue</strong> et le code hexadécimal choisissent la couleur. Dans le disque, un <strong>double-clic</strong> près du blanc, du noir ou de la couleur pure va exactement dessus. Ailleurs, il prend la couleur pointée, comme un clic simple.</li>
+<li><strong>L'opacité</strong> est la barre fine à damier sous la roue. La roue rétrécit au besoin pour que les styles du calque restent visibles dessous.</li>
+<li><strong>Reference :</strong> ajoute une image, puis clique dessus pour prendre une couleur. Une loupe montre les pixels sous le curseur. L'icône d'agrandissement ouvre l'image dans une fenêtre : molette pour zoomer, bouton du milieu pour déplacer. L'image n'est pas enregistrée dans la scène.</li>
+</ul>
+<p><strong>Simple ou Advanced :</strong> le choix est dans <strong>Preferences &gt; Drawing</strong>. Advanced ajoute des curseurs HSV ou RGB, avec leurs valeurs. La case <strong>Reference picture</strong>, au même endroit, affiche ou masque la partie Reference.</p>
+
+<h3 id="styles-et-palette">Styles et palette</h3>
+<p>Chaque calque a <strong>sa propre palette</strong>. Un nouveau calque n'a qu'un style : le noir. La roue de couleur suit toujours le style actif, et chaque calque retient le style utilisé en dernier. Les styles sont sous la roue, dans le panneau Color, sur les calques Toon Raster et Vector seulement. Changer la couleur modifie le style actif, donc tous ses traits. Pour garder l'ancienne couleur, crée d'abord un style avec le bouton +.</p>
+<p><strong>Copier des styles vers un autre calque :</strong></p>
+<ol>
+<li>Clique sur un style. <code>Ctrl</code> + clic en ajoute un, <code>Maj</code> + clic prend tous ceux jusqu'à lui.</li>
+<li>Fais <code>Ctrl+C</code> avec le curseur sur le panneau Color, ou clic droit &gt; <strong>Copy style</strong>.</li>
+<li>Choisis l'autre calque, Toon Raster ou Vector, puis <code>Ctrl+V</code> au même endroit, ou clic droit &gt; <strong>Paste style</strong>.</li>
+</ol>
+<p>Les styles collés s'ajoutent après ceux du calque, avec leurs clés de couleur. Ils sont ensuite indépendants des originaux.</p>
+
+<h3 id="animer-une-couleur">Animer une couleur</h3>
+<figure><a href="doc-images/styles.png"><img src="doc-images/styles.png" width="322" height="352" alt="Le menu du clic droit sur la roue de couleur" loading="lazy"></a><figcaption>Un losange marque les styles animés : plein s'il y a une clé sur l'image affichée, creux sinon.</figcaption></figure>
+<ol>
+<li>Clic droit sur la roue ou sur un style &gt; <strong>New keyframe</strong>.</li>
+<li>Va sur une autre image et change la couleur, puis refais <strong>New keyframe</strong>. Sans cela, la couleur revient quand tu changes d'image. Avec les <a href="#poser-des-clés">clés automatiques</a>, la clé se crée toute seule.</li>
+</ol>
+<ul>
+<li>Tous les traits du style changent de couleur au fil du temps, sur tous les dessins du calque. L'opacité est animée aussi.</li>
+<li>Sans clé, changer la couleur vaut pour toute la scène.</li>
+<li><strong>Remove keyframe</strong> retire la clé de cette image. <strong>Remove all its keyframes</strong> garde la couleur affichée partout.</li>
+<li><strong>Show in the Graph Editor</strong> affiche les courbes rouge, vert, bleu et opacité. Les clés sont aussi dans la timeline.</li>
+<li>Avec plusieurs styles sélectionnés, le menu du clic droit sur l'un d'eux agit sur tous.</li>
+<li>Sur un calque Raster, les couleurs sont peintes dans l'image : elles ne peuvent pas être animées.</li>
+</ul>
+<figure><a href="doc-images/couleurs-courbes.png"><img src="doc-images/couleurs-courbes.png" width="742" height="306" alt="Le Graph Editor avec les courbes d'une couleur" loading="lazy"></a><figcaption>Les courbes d'une couleur dans le Graph Editor.</figcaption></figure>
+
+<h3 id="parenter">Parenter</h3>
+<ol>
+<li>Sélectionne les calques, <strong>le parent en dernier</strong>.</li>
+<li><code>Ctrl+P</code>, ou clic droit &gt; <strong>Parent to “nom” (last selected)</strong>.</li>
+</ol>
+<p>Avec un seul calque, le sous-menu « Parent to » propose la liste des parents possibles.</p>
+<ul>
+<li>L'enfant garde sa place, puis suit la position, la rotation et l'échelle du parent. Ses propres clés restent utilisables : si sa position est animée, toute sa courbe est décalée, sans clé ajoutée.</li>
+<li>L'opacité du parent n'est pas transmise.</li>
+<li>Dans la timeline, un petit lien et le nom du parent, en gris clair, suivent le nom de l'enfant. S'il n'y a pas la place, seul le lien reste ; le nom du parent apparaît au survol. Dans le panneau Stage, il est décalé sous son parent.</li>
+<li><code>Alt+P</code>, « No parent » ou « Unparent the selection » défait le lien. Le calque reste où il est.</li>
+</ul>
+
+<h2 id="5-dessiner--outils-et-pinceaux">5. Dessiner : outils et pinceaux</h2>
+
+<h3 id="les-27-outils">Les 27 outils</h3>
+<figure><a href="doc-images/outils.png"><img src="doc-images/outils.png" width="160" height="562" alt="La barre d'outils avec les noms" loading="lazy"></a><figcaption>La barre d'outils avec les noms affichés (<strong>Preferences &gt; Interface</strong>). Les outils grisés ne servent pas sur le calque actif, ici un calque Toonz Raster.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Groupe</th><th>Outils</th></tr></thead>
+<tbody>
+<tr><td>Pose &amp; Select</td><td>Selection, Animate, Skeleton, Hook, Tracker</td></tr>
+<tr><td>Draw</td><td>Brush, Paint Brush, Geometric, Type, Eraser, Finger, <a href="#out-of-peg">Out of peg</a></td></tr>
+<tr><td>Fill &amp; Color</td><td>Fill, Tape, Style Picker, RGB Picker</td></tr>
+<tr><td>Shape Lines (calques vectoriels)</td><td>Control Point Editor, Pinch, Pump, Magnet, Bender, Iron, Cutter</td></tr>
+<tr><td>View</td><td>Hand, Zoom, Rotate, Ruler</td></tr>
+</tbody>
+</table></div>
+<p>Paint Brush, Finger et Tracker ne marchent que sur Raster et Toon Raster.</p>
+<p><strong>Selection</strong> (<code>S</code>) commence en main levée : entoure ce que tu veux prendre. La barre d'options propose aussi le rectangle et la polyligne. Le cadre se resserre sur ce qui est dessiné, et la sélection se déplace en glissant depuis n'importe où dans la zone entourée. Les coins l'agrandissent, le rond du haut la tourne.</p>
+<p><strong>Le point d'ancrage</strong> est la cible au centre du cadre. La sélection tourne et se retourne autour de lui.</p>
+<ul>
+<li>Glisse-le où tu veux, aussi en dehors du cadre. Près d'un coin, du milieu d'un côté ou du centre, il s'y accroche.</li>
+<li><code>Alt</code> + clic l'amène directement sous le pointeur. C'est le moyen à utiliser sur une petite sélection, où la cible du centre n'est pas affichée pour ne pas gêner le déplacement.</li>
+<li>Une fois placé, les coins agrandissent à partir de lui. Au centre, ils agrandissent à partir du coin opposé.</li>
+<li>Double-clic dessus, ou le bouton en forme de cible dans la barre d'options : il revient au centre.</li>
+</ul>
+<p><strong>Dans la barre d'options</strong>, dès que quelque chose est sélectionné :</p>
+<ul>
+<li>Deux boutons retournent la sélection, horizontalement ou verticalement, en miroir par rapport au point d'ancrage. Ils sont aussi dans le clic droit du viewport. Les pixels retournés restent nets.</li>
+<li><strong>X</strong> et <strong>Y</strong> donnent la place du point d'ancrage en pixels, depuis le centre du dessin. <strong>Width</strong>, <strong>Height</strong> et <strong>Rotation</strong> changent la taille et l'angle autour de lui. Glisse un nombre, ou clique dessus, tape la valeur et valide avec <code>Entrée</code>. La chaîne garde les proportions.</li>
+<li>Quand la barre est trop étroite, ces nombres sont derrière le bouton <strong>Transform</strong>.</li>
+</ul>
+<figure><a href="doc-images/selection.png"><img src="doc-images/selection.png" width="544" height="466" alt="Une sélection tournée autour de son coin en bas à gauche" loading="lazy"></a><figcaption>Le trait du cube, tourné autour du point d'ancrage placé dans le coin en bas à gauche.</figcaption></figure>
+
+<h3 id="pinceau-et-gomme">Pinceau et gomme</h3>
+<ul>
+<li><strong>Une brush pour chacun :</strong> le panneau Brushes choisit la brush de l'outil en main. Avec la gomme (<code>E</code>), il choisit celle de la gomme ; avec le pinceau (<code>B</code>), celle du pinceau.</li>
+<li><strong>Garder <code>Ctrl</code></strong> avec le pinceau : gomme temporaire, avec la brush et la taille de la gomme. L'interface continue d'afficher le pinceau.</li>
+<li><strong>Garder <code>B</code> ou <code>E</code></strong> et bouger la souris horizontalement : régler la taille. Le réglage commence après un dixième de seconde : un appui bref change seulement d'outil. Il s'arrête dès que la touche est relâchée, ou dès que tu dessines. <code>[</code> et <code>]</code> font de même par petits pas.</li>
+<li><strong>Petites tailles :</strong> jusqu'à 15 px, la taille change doucement, dans le champ <strong>Size</strong> de la barre d'options (environ 10 points de souris par pixel) comme avec <code>B</code> ou <code>E</code>. Au-delà, elle va de plus en plus vite. <code>Maj</code> ralentit encore le champ.</li>
+<li><strong>Tailles aimantées :</strong> un clic droit sur le champ <strong>Size</strong> aimante la taille affichée. En réglant la taille, dans le champ ou avec <code>B</code> et <code>E</code>, elle s'arrête alors dessus, et il faut continuer sur une trentaine de points de souris pour en repartir. En allant vite, elle retient au moins un quart de seconde. Les tailles juste à côté restent accessibles. Un petit trait sous le nombre montre qu'elle est aimantée ; un nouveau clic droit à cette taille retire l'aimant. On peut en poser plusieurs : elles sont listées quand la souris reste sur le champ, servent à toutes les brushes et à la gomme, et restent d'une session à l'autre.</li>
+<li>Chaque outil garde ses propres réglages ; la gomme a les siens.</li>
+<li><strong>Smooth</strong> stabilise le trait du pinceau et de la gomme, sur tous les types de calques et à toutes les vitesses. À 0, il suit exactement le stylet. Plus il est haut, plus le trait est lissé et plus il suit le stylet avec un peu de retard. Au lever, il le rejoint par une courbe, dans le sens du geste.</li>
+<li>AniNim retient dans chaque fichier la brush du pinceau et celle de la gomme.</li>
+</ul>
+
+<h3 id="la-pression-du-stylet">Le stylet : pression et inclinaison</h3>
+<p>Windows Ink est lu en premier, puis Wintab pour les tablettes dont le pilote a désactivé Windows Ink. La ligne « Pressure from: … », sous la case « Pen pressure », indique la source. Si aucune pression n'arrive, vérifie le pilote et la case Wintab dans <strong>Preferences &gt; System</strong>.</p>
+<p><strong>Fin du trait :</strong> le trait s'arrête là où le stylet se lève. Ce que le stylet fait ensuite en l'air n'est jamais dessiné, même après un trait rapide. Si la pression tombe à zéro avant que le lever soit signalé, le trait s'arrête à la dernière pression reçue ; si elle revient sans que le stylet se soit levé, le trait continue.</p>
+<p><strong>L'inclinaison</strong> se règle dans les réglages du pinceau, onglet <strong>Dynamics</strong>, section Tilt :</p>
+<ul>
+<li><strong>Starts at :</strong> l'angle à partir duquel elle compte. 0° est un stylet bien droit ; l'effet est complet à 60°.</li>
+<li><strong>Size, Opacity, Flow, Bleed :</strong> un stylet couché trace plus large (jusqu'à trois fois), plus transparent, avec moins de peinture ou un bord plus doux.</li>
+<li><strong>Follow the pen's direction :</strong> le tampon tourne du côté où penche le stylet. Se trouve aussi dans l'onglet Shape.</li>
+</ul>
+<p>Sous ces réglages, une ligne affiche le dernier angle reçu. Elle le dit aussi quand le stylet n'en envoie pas : certains n'ont pas d'inclinaison. La souris n'est jamais concernée.</p>
+<h3 id="les-formes">Les formes</h3>
+<p><strong>Geometric</strong> (<code>G</code>) trace ses formes avec le pinceau choisi, sa taille et sa texture, sur Raster et Toon Raster. Sur Vector, la forme est une ligne simple, à la taille de l'outil.</p>
+
+<h3 id="le-pot-de-peinture">Le pot de peinture</h3>
+<ul>
+<li>Un clic remplit une zone ; un glissé remplit chaque zone traversée (Raster et Toon Raster).</li>
+<li>La couleur s'arrête à l'encre, même pâle, et passe un peu <strong>sous</strong> le bord doux des traits.</li>
+<li><strong>Active Layer Only</strong> ou <strong>Sample All Layers</strong> : choisir si les traits des autres calques visibles bornent aussi le remplissage. Les calques déplacés ou transformés ne s'alignent pas avec cette option.</li>
+<li>Pour un trait très granuleux, augmente « Close gaps ».</li>
+</ul>
+
+<h3 id="les-pinceaux">Les pinceaux</h3>
+<p>33 pinceaux sont fournis, en cinq catégories : Sketch / Pencil, Ink / Liner, Paint / Watercolor, Charcoal / Texture et Airbrush / Soft.</p>
+<figure><a href="doc-images/pinceaux.png"><img src="doc-images/pinceaux.png" width="790" height="258" alt="Le panneau Brushes dans ses trois vues" loading="lazy"></a><figcaption>Les trois vues du panneau : vignettes, liste fine, grands traits.</figcaption></figure>
+<ul>
+<li><strong>Trois vues</strong>, à droite de la recherche : petites vignettes côte à côte (par défaut, trois par ligne ou plus selon la largeur), liste fine, grands traits. Le choix est retenu.</li>
+<li><strong>Une catégorie à la fois :</strong> les icônes sous la recherche n'affichent qu'une catégorie, ou les pinceaux importés. La première les affiche tous. Un clic sur un titre replie sa catégorie.</li>
+<li><strong>Nom coupé :</strong> il s'affiche en entier au survol.</li>
+<li><strong>Choisir :</strong> clic gauche. Le clic milieu fait seulement défiler.</li>
+<li><strong>Clic droit :</strong> Settings, Duplicate ou Delete.</li>
+<li><strong>Réglages</strong>, en dix onglets : Stroke, Stabilize, Taper, Shape, Grain, Rendering, Wet mix, Color, Dynamics et Properties.</li>
+<li>Tes modifications sont enregistrées automatiquement, y compris sur les pinceaux fournis.</li>
+</ul>
+<figure><a href="doc-images/reglages-pinceau.png"><img src="doc-images/reglages-pinceau.png" width="436" height="797" alt="La fenêtre Brush Settings" loading="lazy"></a><figcaption>Les réglages d'un pinceau, ouverts sur l'onglet Stroke.</figcaption></figure>
+<p><strong>Importer</strong> des <code>.brush</code> et <code>.brushset</code> (Procreate) ou <code>.abr</code> (Photoshop) : <strong>Edit &gt; Preferences &gt; Drawing</strong>, ou en les déposant sur la fenêtre. À savoir :</p>
+<ul>
+<li>Les textures intégrées à Procreate ne sont pas dans les fichiers : AniNim les remplace par des textures proches.</li>
+<li>Le lissage est remis à 0 à l'import.</li>
+<li>Les pinceaux stockés sur iCloud doivent d'abord être téléchargés (« Toujours conserver sur cet appareil »).</li>
+</ul>
+
+<h2 id="6-timeline-et-xsheet">6. Timeline et Xsheet</h2>
+<p>Ce sont deux vues des mêmes données, horizontale et verticale. Elles partagent les mêmes gestes. Les pistes de son n'apparaissent que dans la timeline.</p>
+<figure><a href="doc-images/xsheet.png"><img src="doc-images/xsheet.png" width="630" height="560" alt="La Xsheet verticale à côté du viewport" loading="lazy"></a><figcaption>La Xsheet : une colonne par calque, une ligne par image. Un numéro marque le début de chaque dessin, un losange orange une clé.</figcaption></figure>
+<p><strong>La Xsheet :</strong> le grand <strong>+</strong> en haut à gauche crée un calque ou un groupe. Les outils sont en colonne dessous, sur deux colonnes si le panneau est trop court. L'en-tête de chaque calque se lit en trois lignes :</p>
+<ul>
+<li><strong>Le calque :</strong> son type, son nom et son parent s'il en a un. Le bandeau prend la couleur vive quand le calque est actif, et le nom pâlit quand il est masqué.</li>
+<li><strong>Les boutons :</strong> visibilité, onion skin et verrou, plus pâles quand ils sont désactivés, puis <strong>+</strong> pour ajouter un effet.</li>
+<li><strong>Le rendu :</strong> mode de fusion et opacité.</li>
+</ul>
+
+<h3 id="sélectionner-et-déplacer">Sélectionner et déplacer</h3>
+<ul>
+<li>Clique puis glisse pour sélectionner une plage, sur un ou plusieurs calques. <code>Maj</code> + clic l'étend.</li>
+<li>Glisse une sélection pour la déplacer tout de suite, dans le temps ou vers d'autres calques <strong>du même type</strong>. <code>Échap</code> annule.</li>
+<li>Déposer sur des dessins ou des clés existants les remplace.</li>
+<li><code>Suppr</code> ou <code>Retour arrière</code> efface la dernière chose sélectionnée. Par sécurité, calques et groupes ne sont supprimés que si le pointeur n'est pas sur le canevas.</li>
+<li>Une ligne pleine marque chaque groupe de 6 images.</li>
+<li><code>Ctrl</code> + clic milieu et glisser zoome dans la Timeline, en gardant en place l'image sous le pointeur : à droite ou vers le haut pour agrandir, à gauche ou vers le bas pour réduire, jusqu'à 12 points par image. La vitesse se règle dans les préférences, page Viewport.</li>
+</ul>
+
+<h3 id="expositions">Expositions</h3>
+<p>La poignée au bout d'un dessin règle sa durée. Les outils d'exposition sont dans la barre de la timeline, et dans la colonne d'outils de la Xsheet :</p>
+<figure><a href="doc-images/expositions.png"><img src="doc-images/expositions.png" width="670" height="543" alt="Le sous-menu Exposure tools" loading="lazy"></a><figcaption>Les mêmes outils, par clic droit sur des images sélectionnées.</figcaption></figure>
+<ul>
+<li>Increase step, Decrease step, On 1's, 2's, 3's, 4's</li>
+<li>Each 2's, Each 3's, Reverse, Swing, Random</li>
+<li>Roll up, Roll down, Time stretch x2, Time stretch /2</li>
+<li>Fill empty with blank drawings, Expose the whole level, et la boucle</li>
+</ul>
+<p>Sept sont masqués au départ ; un clic droit sur la barre permet de choisir. Tous sont aussi dans le clic droit de la timeline, sous <strong>Exposure tools</strong> ; la flèche au bout de la ligne indique un sous-menu.</p>
+<p>Dessiner sur une image vide crée un dessin. Sur une image <strong>tenue</strong>, cela dépend du bouton clé de la timeline ; ce choix est gardé dans la scène.</p>
+
+<h3 id="les-boucles">Les boucles</h3>
+<p>Les boucles ne copient aucun dessin : elles répètent les images.</p>
+<ol>
+<li>Sélectionne des images, sur un ou plusieurs calques.</li>
+<li>Appuie sur <code>L</code> ou sur le dernier outil d'exposition.</li>
+<li>Règle la boucle dans la fenêtre <strong>Loop</strong>, qui s'ouvre à la création : nombre de passages, images répétées, images en boucle, cycle ou ping-pong. La barre du haut montre la boucle et ses répétitions.</li>
+</ol>
+<figure><a href="doc-images/boucle.png"><img src="doc-images/boucle.png" width="912" height="640" alt="La fenêtre Loop au-dessus de la timeline" loading="lazy"></a><figcaption>Une boucle de 18 images jouée 3 fois. Les répétitions sont en violet dans la timeline.</figcaption></figure>
+<ul>
+<li><strong>Rouvrir la fenêtre :</strong> double-clic sur la boucle, dans la zone répétée ou dans ses répétitions, dans la timeline ou la Xsheet. Ou clic droit, puis <strong>Edit loop…</strong>. Elle ne s'ouvre jamais quand tu tires les poignées.</li>
+<li><strong>Violet foncé :</strong> la zone répétée. Tire ses poignées pour la changer.</li>
+<li><strong>Violet clair :</strong> les répétitions. Tire leur fin pour t'arrêter à l'image près. « 2x+1 » signifie deux passages plus une image.</li>
+<li>Une sélection sur plusieurs calques crée une boucle par calque, réglées ensemble à la création, puis une par une.</li>
+<li><strong>Apply Loop</strong> transforme les répétitions en vraies images. C'est nécessaire pour les déplacer.</li>
+</ul>
+
+<h3 id="lecture">Lecture</h3>
+<p><code>Espace</code> lance et arrête. Avec des effets, les images se calculent d'abord : le premier passage avance à ce rythme, puis la lecture devient fluide. La <strong>ligne verte</strong> sur la règle montre les images prêtes.</p>
+<p><strong>Choisir la plage lue :</strong> clic droit sur les <strong>numéros d'images</strong>, dans la timeline ou la Xsheet.</p>
+<figure><a href="doc-images/plage.png"><img src="doc-images/plage.png" width="990" height="294" alt="Le menu du clic droit sur les numéros d'images" loading="lazy"></a><figcaption>Clic droit sur l'image 11, avec les images 5 à 10 sélectionnées.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Choix</th><th>Effet</th></tr></thead>
+<tbody>
+<tr><td>Set Start here</td><td>La lecture commence à cette image. Si la fin était avant, elle passe à la dernière image de la scène</td></tr>
+<tr><td>Set End here</td><td>La lecture finit à cette image. Si le début était après, il revient à l'image 1</td></tr>
+<tr><td>Selected frames</td><td>La plage prend les images sélectionnées. Affiché si la sélection en contient plusieurs</td></tr>
+<tr><td>Auto range</td><td>Toute la scène, en suivant sa longueur</td></tr>
+</tbody>
+</table></div>
+<p>Les champs Start et End, à droite de la barre de lecture, règlent la même plage.</p>
+
+<h2 id="7-onion-skin-et-light-table">7. Onion skin et light table</h2>
+
+<h3 id="onion-skin">Onion skin</h3>
+<p>L'onion skin s'active calque par calque et il est activé par défaut sur les nouveaux. Il est dessiné juste sous son calque, donc au-dessus de tous les calques plus bas, aussi avec des modes de fusion, des masques ou des effets affichés. Avec la light table, l'onion skin des calques éclairés reste toujours au-dessus du voile et sous son calque, y compris avec des modes de fusion.</p>
+<figure><a href="doc-images/onion.png"><img src="doc-images/onion.png" width="784" height="444" alt="Un cube avec ses dessins avant et après, devant un décor très pâle" loading="lazy"></a><figcaption>Les dessins d'avant en rouge, ceux d'après en vert. La light table est allumée : le décor s'efface derrière son voile blanc. L'onion skin n'est activé que sur le calque du trait.</figcaption></figure>
+<p>Les repères sont dans la barre située sous les numéros d'image.</p>
+<ul>
+<li><strong>Clic ou glisser</strong> sur un repère : l'activer ou le désactiver, jusqu'à 30 images de chaque côté.</li>
+<li><strong>Frames</strong> (ronds) : une image par repère.</li>
+<li><strong>Exposed Frames Only</strong> (carrés) : un dessin par repère, groupés autour de la tête de lecture. Les images tenues sont sautées.</li>
+<li><strong><code>Ctrl</code> + clic</strong> : poser ou enlever un onion skin <strong>fixe</strong>, qui reste visible où que soit la tête de lecture. Il est dessiné en demi-cercle.</li>
+<li><strong>Clic droit</strong> n'importe où dans la barre : ouvrir les réglages (<strong>Onion skin settings…</strong>), changer de mode, choisir une plage, ou retirer tous les onion skins fixes.</li>
+</ul>
+<p>Un clic sur un <strong>numéro</strong> d'image déplace simplement la tête de lecture.</p>
+<p>Ce clic droit ouvre une petite fenêtre flottante avec le graphique seul. La petite barre du haut montre où l'attraper pour la déplacer. Le panneau <strong>Onion skin</strong> complet s'affiche par le menu <strong>Window</strong> : le même graphique, avec le mode, la plage, les couleurs et les images fixes.</p>
+<figure><a href="doc-images/reglages-onion.png"><img src="doc-images/reglages-onion.png" width="376" height="194" alt="La courbe d'opacité de l'onion skin et l'opacité globale" loading="lazy"></a><figcaption>Un point par image, avant la tête de lecture à gauche, après à droite. Dessous, l'opacité globale.</figcaption></figure>
+<ul>
+<li><strong>Glisser un point</strong> vers le haut ou le bas change l'opacité de son image. Tirer au-dessus d'une image masquée l'affiche aussitôt. Double-clic : retour à l'opacité d'origine.</li>
+<li><strong>Le numéro</strong> affiche ou masque l'image. Le trait du milieu, ou l'icône en bas à gauche, allume ou éteint tout l'onion skin.</li>
+<li><strong>Le slider</strong> est l'opacité globale, par-dessus celle de chaque image. Double-clic : retour à 35 %.</li>
+<li><strong>La flèche</strong>, présente dès qu'une image a été réglée, rend à la courbe sa forme d'origine, qui s'estompe avec la distance.</li>
+<li>Un panneau plus large montre plus d'images. L'onion skin de chaque calque s'active dans la timeline.</li>
+<li>Ces réglages sont enregistrés dans la scène.</li>
+</ul>
+
+<h3 id="out-of-peg">Out of peg</h3>
+<p>Sur papier, l'animateur sort les feuilles de leurs ergots (<em>pegs</em>) et les superpose pour dessiner un intervalle entre deux poses éloignées. L'outil <strong>Out of peg</strong> (<code>Maj+P</code>, groupe Draw) fait la même chose avec les dessins de l'onion skin. <strong>Seul leur affichage bouge</strong> : ni les dessins, ni les calques, ni l'export ne changent.</p>
+<figure><a href="doc-images/out-of-peg.png"><img src="doc-images/out-of-peg.png" width="784" height="484" alt="Deux dessins de l'onion skin déplacés vers le dessin en cours" loading="lazy"></a><figcaption>Le dessin d'avant, en rouge, est déplacé et tourné ; celui d'après, en vert, est seulement déplacé. Le bandeau rappelle qu'ils ne sont plus à leur place.</figcaption></figure>
+<ol>
+<li>Active l'onion skin, prends l'outil et <strong>glisse</strong> un trait d'un dessin d'avant ou d'après.</li>
+<li>Le cadre permet de le <strong>tourner</strong> (rond) et de l'<strong>agrandir</strong> (coins). <code>Maj</code> garde un déplacement droit et tourne par pas de 15°. <code>Échap</code> annule le geste.</li>
+<li>Reprends le pinceau : les dessins restent où tu les as mis pendant que tu dessines.</li>
+<li><strong>Back on pegs</strong> (<code>Alt+Maj+P</code>) remet tout en place. Un double-clic sur un dessin ne remet que lui.</li>
+</ol>
+<p><strong>Align two drawings</strong> les place tout seul : clique le même détail, par exemple un œil, sur un dessin d'avant puis sur un dessin d'après, et les deux se rejoignent dessus.</p>
+<p>Les choix sont dans <strong>Preferences &gt; Drawing</strong>, et les principaux aussi dans les options de l'outil :</p>
+<div class="table"><table>
+<thead><tr><th>Réglage</th><th>Choix (le premier est celui d'origine)</th></tr></thead>
+<tbody>
+<tr><td>When the frame changes</td><td><strong>Stay with the drawing</strong> : chaque dessin garde son décalage, à toutes les images où l'onion skin le montre. <strong>Stay in place</strong> : le décalage appartient à la place (1 avant, 1 après…), et le dessin suivant le prend. <strong>Back on pegs</strong> : tout revient en place dès que l'image change</td></tr>
+<tr><td>What moves</td><td><strong>One drawing</strong>, <strong>Its side</strong> (tous ceux d'avant, ou tous ceux d'après) ou <strong>All</strong></td></tr>
+<tr><td>Move the same drawings of all layers together</td><td>Non, ou oui : pratique quand le trait et la couleur sont sur deux calques</td></tr>
+<tr><td>Aligned drawings meet</td><td><strong>In the middle</strong>, ou <strong>Where I click</strong> : un troisième clic donne le point de rencontre, pour un mouvement en arc</td></tr>
+<tr><td>Save the shifts in the scene file</td><td>Non, ou oui : les décalages reviennent à l'ouverture de la scène</td></tr>
+<tr><td>Remind me on the canvas</td><td>Oui, ou non : le bandeau en haut du viewport</td></tr>
+</tbody>
+</table></div>
+<p>L'outil et ses commandes (Back on pegs, Align two drawings, Show the shifts) peuvent recevoir un raccourci et entrer dans une pie. Les décalages ne passent pas par <code>Ctrl+Z</code>.</p>
+
+<h3 id="light-table">Light table</h3>
+<p>Un voile blanc couvre le papier et les autres calques, pour faire ressortir ceux sur lesquels tu travailles. Elle ne concerne que le viewport, jamais l'export.</p>
+<figure><a href="doc-images/light-table.png"><img src="doc-images/light-table.png" width="784" height="444" alt="Le trait du cube devant un décor très pâle" loading="lazy"></a><figcaption>Le trait du cube, sur le calque actif, garde sa couleur. Tout le reste s'efface derrière un voile blanc.</figcaption></figure>
+<p>Elle s'allume dans la timeline, par le clic droit du viewport, ou dans une pie : <strong>Light table</strong> est dans la catégorie View. Un raccourci peut lui être donné dans les préférences ; elle n'en a pas au départ.</p>
+<p>C'est un outil de travail : elle disparaît tant que les effets sont affichés dans le viewport, et revient quand ils sont masqués si elle était allumée. L'allumer pendant que les effets sont affichés les masque.</p>
+
+<h2 id="8-animer--transformations-et-courbes">8. Animer : transformations et courbes</h2>
+
+<h3 id="loutil-animate">L'outil Animate</h3>
+<p>Le gizmo du viewport déplace, tourne et met à l'échelle. Au clavier, pointeur sur le canevas :</p>
+<figure><a href="doc-images/animate.png"><img src="doc-images/animate.png" width="806" height="468" alt="Le gizmo de l'outil Animate" loading="lazy"></a><figcaption>Flèches pour déplacer, cercle pour tourner. La ligne orange est la trajectoire du cube, dont les calques sont attachés à un peg.</figcaption></figure>
+<ol>
+<li><code>G</code> (déplacer), <code>R</code> (tourner) ou <code>S</code> (échelle).</li>
+<li><code>X</code> ou <code>Y</code> pour se limiter à un axe.</li>
+<li>Pour une valeur exacte, tape un nombre : <code>S</code> <code>Y</code> <code>0.5</code> réduit la hauteur de moitié. Le pointeur ne compte plus.</li>
+<li>Clic ou <code>Entrée</code> pour valider, <code>Échap</code> ou clic droit pour annuler.</li>
+</ol>
+<figure><a href="doc-images/valeur-tapee.png"><img src="doc-images/valeur-tapee.png" width="424" height="284" alt="Scale Y 0.5 affiché à côté du pointeur" loading="lazy"></a><figcaption><code>S</code>, <code>Y</code>, <code>0.5</code> : le nombre s'affiche à côté du pointeur.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Touches</th><th>Le nombre tapé</th></tr></thead>
+<tbody>
+<tr><td><code>G</code></td><td>Des pixels en plus. Sans axe, sur X. Sur Y, un nombre positif descend, comme Position Y</td></tr>
+<tr><td><code>R</code></td><td>Des degrés en plus, dans le sens des aiguilles d'une montre</td></tr>
+<tr><td><code>S</code></td><td>Un facteur : <code>2</code> double, <code>0.5</code> réduit de moitié, <code>-1</code> retourne en miroir</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Négatif :</strong> <code>-</code> ou <code>=</code>, avant ou après les chiffres. Une deuxième fois, le nombre redevient positif.</li>
+<li>Les chiffres du pavé numérique et ceux du haut du clavier marchent, avec un point ou une virgule. <code>Retour arrière</code> efface ; quand il n'y a plus rien, le pointeur reprend la main.</li>
+</ul>
+<p>Les mêmes valeurs sont dans Tool Properties, avec <strong>Scale X</strong> et <strong>Scale Y</strong> séparés. Le bouton en forme de chaîne les fait changer ensemble. Skeleton gère la construction, la pose et la cinématique inverse. Hook pose des points d'attache, et Tracker suit un point d'une image à l'autre.</p>
+
+<h3 id="poser-des-clés">Poser des clés</h3>
+<p>Changer un réglage ne pose pas de clé. Pour en ajouter une, fais un <strong>clic droit sur le réglage &gt; Insert keyframe</strong>. Cela marche dans les nodes, les panneaux Properties et Node, Tool Properties et sur l'opacité des en-têtes de calque.</p>
+<figure><a href="doc-images/cle-clic-droit.png"><img src="doc-images/cle-clic-droit.png" width="400" height="410" alt="Le menu du clic droit sur le Factor d'un node" loading="lazy"></a><figcaption>Clic droit sur le Factor d'un node. En rose : une valeur essayée, pas encore gardée par une clé.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Le réglage</th><th>Ce que fait un changement</th></tr></thead>
+<tbody>
+<tr><td>N'a pas de clé</td><td>La valeur change pour toute la scène</td></tr>
+<tr><td>A une clé sur cette image</td><td>La valeur de cette clé change</td></tr>
+<tr><td>Est animé, sans clé sur cette image</td><td>La valeur est essayée et s'affiche en rose. Elle revient à l'animation dès que tu changes d'image, sauf si tu ajoutes une clé. L'export n'en tient pas compte</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>Le même menu a <strong>Remove keyframe</strong>, et <strong>Clear animation</strong> qui garde la valeur affichée pour toute la scène.</li>
+<li>Après un déplacement avec Animate ou Skeleton, clic droit sur le canevas &gt; <strong>Insert keyframe</strong> pose les clés de tout ce qui a bougé.</li>
+<li><strong>Clés automatiques :</strong> coche <strong>Edit &gt; Preferences &gt; Drawing &gt; Add keyframes automatically</strong>, ou le bouton rond à gauche de la lecture. Chaque changement pose alors sa clé tout seul. L'option est désactivée au départ, et ton choix est gardé.</li>
+</ul>
+
+<h3 id="le-graph-editor">Le Graph Editor</h3>
+<p>Chaque objet a des courbes de position, rotation, échelle, opacité, inclinaison et centre. Les paramètres des effets sont animables aussi, comme <a href="#animer-une-couleur">les couleurs des styles</a>.</p>
+<figure><a href="doc-images/courbes.png"><img src="doc-images/courbes.png" width="742" height="356" alt="Le Graph Editor avec deux courbes de position" loading="lazy"></a><figcaption>Les courbes de position du cube. Les canaux sans clé sont grisés.</figcaption></figure>
+<p><strong>Sélectionner des courbes :</strong> un clic sur un nom de la liste ou sur une courbe en choisit une. Dans la liste, <code>Ctrl</code> ajoute ou retire une courbe, <code>Shift</code> prend toutes celles jusqu'à la courbe cliquée. Dans le graphe, c'est <code>Shift</code> + clic sur la courbe. Sélectionner un point sélectionne aussi sa courbe. L'œil et le cadenas d'une courbe apparaissent sous le pointeur, ou quand elle est masquée ou verrouillée.</p>
+<p><strong>Scale X et Scale Y</strong> ont chacun leur courbe. Changer l'échelle sur un seul axe ne change que la sienne. Quand deux courbes d'un objet se superposent, leurs couleurs alternent et leurs clés font deux cercles l'un dans l'autre. Pour saisir l'une des deux, clique d'abord sur son nom dans la liste.</p>
+<figure><a href="doc-images/courbes-echelle.png"><img src="doc-images/courbes-echelle.png" width="742" height="356" alt="Les courbes Scale X et Scale Y, ensemble puis séparées" loading="lazy"></a><figcaption>Les deux échelles changent ensemble, puis Scale Y change seule.</figcaption></figure>
+<p>Le bouton <strong>View</strong> regroupe All objects, Handles et Normalize. Le clic droit ouvre le menu des clés.</p>
+
+<h3 id="le-panneau-curve">Le panneau Curve</h3>
+<p>Il montre toujours les mêmes lignes, grisées quand elles n'ont rien à régler.</p>
+<figure><a href="doc-images/panneau-curve.png"><img src="doc-images/panneau-curve.png" width="326" height="536" alt="Le panneau Curve avec trois modificateurs" loading="lazy"></a><figcaption>Deux courbes sélectionnées, avec leur valeur à l'image courante. Le Noise est sur les deux.</figcaption></figure>
+<ul>
+<li><strong>La courbe :</strong> sa couleur, son nom, un bouton qui met ou retire une clé à l'image courante, et un menu pour <strong>Extrapolation</strong>, <strong>Step</strong> et chaque poignée séparément. Step tient chaque valeur pendant N images, pour une animation « on 2s » par exemple ; 0 le désactive.</li>
+<li><strong>Les valeurs :</strong> chaque courbe sélectionnée montre la sienne. Sans clé sélectionnée, c'est la valeur à l'image courante, et <strong>Frame</strong> est cette image. Avec une clé, c'est la valeur de la clé. Avec plusieurs, le champ montre la plus basse et la plus haute : glisser les déplace toutes d'autant, écrire un nombre donne ce nombre à toutes. Le clic droit <a href="#poser-des-clés">ajoute ou retire la clé</a>.</li>
+<li><strong>Les clés sélectionnées :</strong> interpolation et poignées, grisées sans clé. Une clé sélectionnée dans la timeline compte aussi : le panneau montre alors les courbes qui ont une clé à cette image. Les 9 interpolations sont Constant, Linear, Bezier, puis derrière la flèche Sine, Cubic, Expo, Back, Bounce et Elastic. Les 4 poignées sont Aligned, Free, Vector et Auto Clamped.</li>
+</ul>
+
+<h3 id="les-modificateurs">Les modificateurs</h3>
+<p>Il y en a cinq, non destructifs : Noise, Limits, Built-in Function, Smooth et Cycles. <strong>Add modifier</strong> en ajoute un à toutes les courbes sélectionnées. Chacun est dans son propre conteneur. Celui du haut agit en dernier, sur le résultat de ceux du dessous.</p>
+<ul>
+<li><strong>Déplacer :</strong> glisser un conteneur par son titre. Un trait montre où il ira.</li>
+<li><strong>Sélectionner :</strong> clic sur le titre, avec <code>Ctrl</code> ou <code>Shift</code> pour en prendre plusieurs.</li>
+<li><strong>Replier, afficher ou masquer, supprimer :</strong> le triangle, l'œil et la croix du titre.</li>
+<li><strong>Copier, coller :</strong> <code>Ctrl+C</code>, <code>Ctrl+X</code>, <code>Ctrl+V</code> et <code>Ctrl+D</code> avec le pointeur sur le panneau, les deux boutons ou le clic droit. Pour les donner à d'autres courbes, il suffit de les sélectionner avant de coller, dans le panneau ou dans le Graph Editor.</li>
+<li><strong>Sur plusieurs courbes :</strong> un modificateur identique sur plusieurs courbes sélectionnées porte la mention « 2 curves ». Le régler ou le supprimer agit alors sur toutes. Pour n'en changer qu'une, la sélectionner seule.</li>
+<li><strong>Frame range</strong> limite un modificateur à quelques images, de <strong>Start</strong> à <strong>End</strong> compris. Un Noise peut ainsi n'agir que sur une partie de la timeline. La plage part des images choisies dans la timeline, sinon de toute la lecture. <strong>Fade in</strong> et <strong>Fade out</strong> le font entrer et sortir en douceur, en images. <strong>Use selected frames</strong> reprend la sélection. Une barre en bas du Graph Editor montre la plage de chaque modificateur de la courbe active.</li>
+</ul>
+<h2 id="9-le-compositeur-et-les-effets">9. Le compositeur et les effets</h2>
+<p>Le graphe est la seule source : le mode de fusion et les effets affichés dans la timeline sont lus dans le graphe. Les deux vues restent donc toujours synchronisées.</p>
+<figure><a href="doc-images/compositeur.png"><img src="doc-images/compositeur.png" width="1144" height="576" alt="Le compositeur avec ses nodes et son aperçu" loading="lazy"></a><figcaption>Chaque calque entre à gauche, passe par ses effets, puis rejoint un Merge. Les réglages du node choisi sont à droite.</figcaption></figure>
+
+<h3 id="le-merge">Les calques et le Merge</h3>
+<p>Le mode de fusion est directement sur le node de chaque calque et de chaque groupe. Tous les calques arrivent dans un seul node <strong>Merge</strong>, et chaque groupe a le sien.</p>
+<ul>
+<li><strong>L'ordre :</strong> celui de la timeline, calque du dessus en haut. Chaque ligne donne le nom du calque, et son mode s'il n'est pas Normal.</li>
+<li><strong>Changer l'ordre :</strong> glisser une ligne du Merge vers le haut ou le bas. La timeline suit, et le Merge suit la timeline quand on y déplace un calque ou un groupe.</li>
+<li><strong>Relier un calque de plus :</strong> tirer un lien jusqu'au point gris <strong>Link another</strong>, sous les autres. Le nouveau calque se place au-dessus des autres, et un nouveau point gris apparaît aussitôt. Un lien lâché sur une ligne déjà prise s'insère à cette place.</li>
+<li><strong>Joindre deux nodes à part :</strong> les sélectionner, puis <code>Maj+A</code> et <strong>Blend</strong>, ou clic droit et <strong>Join with a Blend</strong>. Le Blend prend leur place dans le Merge. Il sert surtout à régler un Factor ou un Mask.</li>
+<li><strong>Le calque choisi :</strong> sélectionner un calque dans le stage ou dans la timeline sélectionne son node.</li>
+<li><strong>Les fichiers d'avant la version 0.2.38 :</strong> leurs nodes Blend deviennent des Merge à l'ouverture, et l'image reste la même. Un fichier enregistré depuis ne s'ouvre plus dans une version plus ancienne.</li>
+<li><strong>Le rangement :</strong> les nodes se rangent tout seuls, dans l'ordre de la timeline, tant qu'aucun n'a été déplacé à la main. Ensuite, chacun reste à sa place. Clic droit sur le vide puis <strong>Arrange the nodes</strong> range tout et reprend le rangement automatique. Le bouton du même nom, dans la barre en haut à gauche, fait la même chose.</li>
+<li><strong>La grille :</strong> le bouton <strong>Grid</strong>, seul dans sa petite barre juste à côté, l'active ou la désactive. Active, les nodes déplacés s'y aimantent ; le fond ne change pas. Les nodes déjà placés ne bougent pas.</li>
+</ul>
+
+<h3 id="les-groupes">Les groupes</h3>
+<p>Un groupe de la timeline est un seul node fermé, avec une seule ligne dans le Merge.</p>
+<figure><a href="doc-images/groupe-deplie.png"><img src="doc-images/groupe-deplie.png" width="1144" height="576" alt="Un groupe déplié dans son cadre, avec ses calques et son Merge" loading="lazy"></a><figcaption>Le groupe « cube » déplié. Son Drop Shadow est un node placé après lui.</figcaption></figure>
+<ul>
+<li><strong>Déplier ou replier :</strong> double-clic sur le node, ou clic sur sa flèche. Ses calques et leur Merge apparaissent sur place, dans un cadre, avec une courte animation, et les autres nodes s'écartent. Le zoom et la position de la vue ne changent pas. Le triangle du groupe dans la timeline est à part.</li>
+<li><strong>Les modes de fusion :</strong> un calque en Multiply dans un groupe agit aussi sur le décor en dessous, comme s'il n'était pas groupé. C'est encore vrai avec un effet après le groupe.</li>
+<li><strong>La taille du cadre :</strong> tirer un de ses quatre coins pour l'agrandir ou le rétrécir. Il s'arrête juste autour des nodes qu'il contient.</li>
+<li><strong>Un lien qui sort du groupe,</strong> comme l'Alpha d'un de ses calques utilisé pour masquer un effet dehors : le calque reste dans le groupe. Fermé, le node du groupe montre ce point avec le nom du calque, par exemple « Raster3: Alpha », et le lien en part. C'est pareil pour un lien qui entre. Quand le groupe se plie ou se déplie, le lien glisse entre ce point et le calque.</li>
+<li><strong>Le mode du groupe</strong> s'applique à ses calques en Normal. Les autres gardent le leur.</li>
+<li><strong>Un effet sur tout le groupe :</strong> ajouter le node après le groupe. Drop Shadow, Outline et Glow suivent alors la forme de l'ensemble, d'après ses calques en Normal.</li>
+<li><strong>Les scènes d'avant la version 0.2.40</strong> gardent leur image : un groupe qui contient des modes de fusion y reste mélangé à part. Clic droit sur son node puis <strong>Blend with the layers below</strong> le fait passer au nouveau fonctionnement.</li>
+</ul>
+
+<p>Dans un node, glisse sur la ligne fine d'un réglage pour le changer, ou clique sur le nombre pour l'écrire. Une valeur animée est en orange, avec un losange plein sur une image clé. Un clic droit sur un réglage <a href="#poser-des-clés">ajoute ou retire sa clé</a>. Les réglages à très grande étendue, comme la position de Transform, n'ont que le nombre.</p>
+
+<h3 id="gestes">Gestes</h3>
+<figure><a href="doc-images/ajouter-node.png"><img src="doc-images/ajouter-node.png" width="850" height="422" alt="Le menu Add Node du compositeur" loading="lazy"></a><figcaption>Le menu d'ajout, par <code>Maj+A</code> ou le bouton Add.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Geste</th><th>Effet</th></tr></thead>
+<tbody>
+<tr><td><code>Maj+A</code></td><td>Ajouter un node, avec recherche</td></tr>
+<tr><td><code>Maj</code> et glisser un node sans lien</td><td>L'insérer dans le lien qu'il touche ; l'aperçu montre les futurs liens</td></tr>
+<tr><td><code>Alt</code> et glisser un node d'effet</td><td>Le sortir de ses liens, en reconnectant ce qui l'entourait</td></tr>
+<tr><td><code>Alt</code> et glisser sur le vide</td><td>Couper tous les liens traversés</td></tr>
+<tr><td>Double-clic sur un node Group, ou clic sur sa flèche</td><td>Le déplier ou le replier</td></tr>
+<tr><td>Glisser une ligne d'un Merge</td><td>Changer l'ordre des calques, dans la timeline aussi</td></tr>
+<tr><td>Clic sur le mode d'un node Layer, Group ou Blend</td><td>Choisir le mode de fusion</td></tr>
+<tr><td>Molette sur l'aperçu</td><td>Zoomer là où est le pointeur ; glisser déplace alors l'image</td></tr>
+<tr><td>Double-clic sur l'aperçu, ou clic sur son pourcentage</td><td>Revoir l'image entière</td></tr>
+</tbody>
+</table></div>
+<p>Les nodes Layer, Group, Merge, Blend et Output ne se détachent pas avec <code>Alt</code>. La barre du compositeur se personnalise avec un clic droit. L'aperçu de l'image finale est en haut à droite et se redimensionne par ses bords.</p>
+
+<h3 id="les-nodes">Les nodes</h3>
+<div class="table"><table>
+<thead><tr><th>Famille</th><th>Nodes</th></tr></thead>
+<tbody>
+<tr><td>Entrées</td><td>Layer, Group, Solid Color, Value, Time, Math: Add, Math: Multiply, Noise Texture</td></tr>
+<tr><td>Couleur</td><td>HSV, Color Balance, Brightness / Contrast, Invert, Levels, Tint, Posterize</td></tr>
+<tr><td>Flou et lumière</td><td>Gaussian Blur, Directional Blur, Glow / Bloom, Sharpen</td></tr>
+<tr><td>Déformation</td><td>Chromatic Aberration, Wave, Pixelate, Turbulence</td></tr>
+<tr><td>Masques et contours</td><td>Set Alpha, Invert Mask, Luma Key, Chroma Key, Outline, Drop Shadow</td></tr>
+<tr><td>Transformation</td><td>Transform, Flip</td></tr>
+<tr><td>Mélange et sortie</td><td>Merge, Blend, Mask Mix, Output</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="les-17-modes-de-fusion">Les 17 modes de fusion</h3>
+<p>Normal · Darken, Multiply, Color Burn · Lighten, Screen, Color Dodge, Add · Overlay, Soft Light, Hard Light · Difference, Exclusion · Hue, Saturation, Color, Luminosity.</p>
+<p><strong>Survoler</strong> un mode dans une liste l'affiche aussitôt, sans modifier le fichier.</p>
+
+<h3 id="verrouillage-alpha">Verrouillage alpha</h3>
+<p>Pour qu'un calque ne soit visible que là où un autre est peint, utilise le node <strong>Set Alpha</strong> ou l'entrée <strong>Mask</strong> d'un node Blend.</p>
+
+<h3 id="ce-que-montre-le-viewport">Ce que montre le viewport</h3>
+<div class="table"><table>
+<thead><tr><th></th><th>Opacité, masques</th><th>Modes de fusion</th><th>Effets lourds (flou, bloom…)</th></tr></thead>
+<tbody>
+<tr><td><strong>Effets affichés</strong></td><td>Instantanés s'il n'y a aucun effet lourd</td><td>Affichés</td><td>Calculés en arrière-plan</td></tr>
+<tr><td><strong>Effets masqués</strong></td><td>Instantanés</td><td>Tous en Normal</td><td>Ignorés</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>Pour garder les modes de fusion même quand les effets sont masqués, cocher <strong>Always show blend modes</strong> dans <strong>Preferences &gt; Viewport</strong>. Survoler un mode dans une liste le montre de toute façon.</li>
+<li>L'affichage instantané se coupe avec <strong>Always show masks</strong>, dans <strong>Preferences &gt; Viewport</strong>. Sans lui, les calques sont simplement superposés quand les effets sont masqués.</li>
+<li>Les effets portent sur tout le dessin, pas seulement sur le cadre de la caméra. Noise et Solid Color ont la taille de la toile.</li>
+<li>Pendant la lecture, la définition peut baisser pour que toute la plage tienne en mémoire. Elle revient à l'arrêt.</li>
+<li>L'export calcule toujours tout, en pleine définition.</li>
+</ul>
+
+<h3 id="addons">Addons</h3>
+<p>Un addon ajoute des effets au compositeur, des commandes au menu <strong>Addons</strong> ou des pies (menus circulaires). N'importe qui peut en écrire un, en <strong>Python</strong> ou en <strong>Lua</strong> : le guide complet est dans <a href="addons/guide.html">addons/guide.html</a>.</p>
+<p><strong>Gérer :</strong> <strong>Addons &gt; Manage addons…</strong> (ou <strong>Edit &gt; Preferences &gt; Addons</strong>).</p>
+<figure><a href="doc-images/addons.png"><img src="doc-images/addons.png" width="752" height="545" alt="La page Addons des préférences" loading="lazy"></a><figcaption>La page Addons, avec deux addons créés par New addon… et le Pie Menu fourni.</figcaption></figure>
+<ul>
+<li>La case à gauche du nom active ou désactive un addon.</li>
+<li><strong>Install…</strong> installe un <code>.zip</code>, qu'on peut aussi déposer sur la fenêtre.</li>
+<li><strong>New addon…</strong> crée un addon de départ qui fonctionne, en Python ou en Lua, puis ouvre son dossier.</li>
+<li>Les erreurs s'affichent en rouge, avec le fichier et la ligne. Un fichier modifié est relu tout seul.</li>
+</ul>
+<p>Un seul addon est <strong>fourni</strong>, dans <a href="addons">addons/</a> : <strong>Pies</strong>, avec trois pies décrites plus bas.</p>
+<div class="table"><table>
+<thead><tr><th></th><th>Python</th><th>Lua</th></tr></thead>
+<tbody>
+<tr><td>Ce qu'il faut</td><td>Python 3.8 ou plus récent sur l'ordinateur</td><td>Rien, Lua est dans AniNim</td></tr>
+<tr><td>Accès</td><td>Tout ce que Python permet : fichiers, Internet, programmes, bibliothèques installées</td><td>La scène seulement</td></tr>
+<tr><td>Avant la première commande</td><td>AniNim demande ton accord, addon par addon</td><td>Rien à confirmer</td></tr>
+<tr><td>Durée maximale d'une commande</td><td>10 secondes</td><td>5 secondes</td></tr>
+</tbody>
+</table></div>
+<figure><a href="doc-images/python.png"><img src="doc-images/python.png" width="344" height="355" alt="La demande d'accord avant une commande en Python" loading="lazy"></a><figcaption>N'autorise un addon en Python que si tu fais confiance à la personne qui l'a écrit. Une nouvelle version installée redemande l'accord.</figcaption></figure>
+<p>AniNim prend le Python le plus récent installé. Pour en choisir un autre, utilise le dossier au début de la ligne <strong>Python</strong>, sur la page Addons.</p>
+<ul>
+<li>Les effets se trouvent avec <code>Maj+A</code>, famille Addons, et dans le bouton <strong>+</strong> d'un calque. Ils s'animent comme les autres.</li>
+<li>Les commandes agissent sur les calques choisis dans la timeline. Un seul <code>Ctrl+Z</code> les annule.</li>
+<li>Les effets d'addon demandent une carte graphique, même si les autres effets sont réglés sur le processeur. Sans carte, l'image passe telle quelle.</li>
+<li>Une scène dont l'addon manque s'ouvre quand même : le node est rouge et garde ses réglages.</li>
+</ul>
+<p><strong>Les pies</strong> sont des menus circulaires qui s'ouvrent autour du curseur :</p>
+<figure><a href="doc-images/menu-circulaire.png"><img src="doc-images/menu-circulaire.png" width="470" height="295" alt="Une pie ouverte sur le viewport" loading="lazy"></a><figcaption>La pie des outils, avec <code>Q</code>.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Touche</th><th>Pie</th></tr></thead>
+<tbody>
+<tr><td><code>Q</code></td><td>Outils</td></tr>
+<tr><td><code>W</code></td><td>Affichage et lecture</td></tr>
+<tr><td><code>Maj+Q</code></td><td>Dessins et calques</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Touche maintenue :</strong> va vers une commande, puis relâche.</li>
+<li><strong>Touche tapée :</strong> la pie reste ouverte, clique sur une commande.</li>
+<li><strong>Annuler :</strong> <code>Échap</code>, clic droit, ou relâcher au centre.</li>
+<li><strong>Caméra :</strong> <strong>Camera view</strong> montre seulement l'intérieur du cadre, ou aussi ce qu'il y a autour, comme le bouton caméra du viewport. <strong>Follow the camera</strong> choisit si la vue suit les mouvements de la caméra ; cela ne se voit que si la caméra a bougé.</li>
+<li><strong>Personnaliser :</strong> <strong>Addons &gt; Customize pies…</strong>. À gauche, tes pies ; au milieu, la roue ; à droite, les commandes, avec une recherche et une liste de catégories. Clique sur une place puis sur une commande, ou glisse la commande dessus. Clique à nouveau sur la commande pour vider la place. Glisse une place sur une autre pour les échanger. Un point signale les commandes déjà dans la pie.</li>
+<li><strong>Nombre de places :</strong> <strong>−</strong> et <strong>+</strong> sous la roue, de 1 à 8. <strong>−</strong> enlève la place choisie. Le clic droit sur une place permet aussi de la vider ou de l'enlever.</li>
+<li><strong>Créer une pie :</strong> <strong>New pie</strong>, à gauche. Donne-lui un nom et une touche, puis remplis ses places. Elle reprend l'apparence de la pie affichée.</li>
+<li><strong>Supprimer une pie :</strong> le bouton à trois barres, à côté de la touche, puis <strong>Delete pie</strong>. Une pie que tu as créée demande un second clic et est supprimée pour de bon. Une pie fournie par un addon reste en gris dans la liste : clique dessus pour la remettre, avec tes changements. Si sa touche a été prise entre-temps, elle revient sans touche.</li>
+<li><strong>Changer la touche :</strong> le bouton <strong>Key</strong>, au-dessus de la roue. Une touche déjà prise est refusée, et le message dit par quoi. Le bouton à trois barres permet d'enlever la touche ou de remettre celle d'origine, comme les commandes d'origine.</li>
+</ul>
+<p><strong>Changer l'apparence :</strong> dans la même fenêtre, <strong>Appearance</strong>, en haut à droite. Chaque pie a sa propre apparence, et la roue montre le résultat tout de suite. Pour donner la même à toutes, ouvre le bouton à trois barres, puis <strong>Same look for all pies</strong>.</p>
+<div class="table"><table>
+<thead><tr><th>Réglage</th><th>Ce qu'il fait</th></tr></thead>
+<tbody>
+<tr><td>Names</td><td><strong>Always</strong> : le nom de chaque commande. <strong>Pointed at</strong> : des icônes seules, avec le nom de celle que tu vises. <strong>Never</strong> : des icônes seules</td></tr>
+<tr><td>Show shortcuts</td><td>Affiche ou masque le raccourci à côté du nom</td></tr>
+<tr><td>Circle size</td><td>Agrandit ou rétrécit le cercle, de 50 à 200 %. Un petit cercle demande un geste plus court</td></tr>
+<tr><td>Button size</td><td>Taille des boutons, avec leur icône et leur texte, de 75 à 175 %</td></tr>
+<tr><td>Button roundness</td><td>Forme des boutons, avec ou sans nom : carrés à 0 %, tout ronds à 100 %. 75 % au départ</td></tr>
+<tr><td>Show centre ring</td><td>Affiche ou masque l'anneau du milieu. Il garde toujours la même taille, même si le cercle change</td></tr>
+</tbody>
+</table></div>
+<p>Les boutons ne se recouvrent jamais : sur un petit cercle, ils s'écartent. <strong>Default</strong> remet l'apparence d'origine. Si la pie est trop grande pour la fenêtre, la roue est réduite.</p>
+<figure><a href="doc-images/menu-icones.png"><img src="doc-images/menu-icones.png" width="350" height="295" alt="Une pie avec des icônes seules" loading="lazy"></a><figcaption>Names sur « Pointed at », cercle à 80 %, boutons à 125 % et arrondi à 45 %.</figcaption></figure>
+<figure><a href="doc-images/apparence-menus.png"><img src="doc-images/apparence-menus.png" width="976" height="512" alt="Les réglages d'apparence d'une pie" loading="lazy"></a><figcaption>Les réglages d'apparence, à droite de la roue.</figcaption></figure>
+
+<figure><a href="doc-images/editer-menus.png"><img src="doc-images/editer-menus.png" width="976" height="512" alt="La fenêtre Pies" loading="lazy"></a><figcaption>Les pies à gauche, la roue au milieu, les commandes à droite.</figcaption></figure>
+
+<h2 id="10-importer-et-exporter">10. Importer et exporter</h2>
+
+<h3 id="importer">Importer</h3>
+<p><strong>File &gt; Import media…</strong>, ou dépose les fichiers sur la fenêtre.</p>
+<div class="table"><table>
+<thead><tr><th>Type</th><th>Formats</th></tr></thead>
+<tbody>
+<tr><td>Images</td><td>PNG, JPEG, TIFF</td></tr>
+<tr><td>Vidéos</td><td>MP4, MOV</td></tr>
+<tr><td>Sons</td><td>MP3, WAV</td></tr>
+</tbody>
+</table></div>
+<p>Une vidéo arrive comme un clip verrouillé sur son calque, avec sa piste de son. Clic droit &gt; <strong>Apply Video…</strong> la convertit en dessins modifiables. Attention à la mémoire : une image de vidéo remplit toute la toile et prend environ 8 Mo par dessin en 1080p, soit 2 Go pour 10 secondes à 24 images par seconde.</p>
+
+<h3 id="scènes-tahoma2d">Les scènes Tahoma2D et OpenToonz</h3>
+<p><strong>File &gt; Open…</strong>, ou dépose le fichier <code>.tnz</code> sur la fenêtre. La scène devient une nouvelle scène AniNim, à enregistrer en <code>.anm</code>. Le fichier d'origine n'est jamais modifié.</p>
+<p>Un <code>.tnz</code> ne contient que le montage : les dessins sont dans d'autres fichiers. Garde donc le dossier du projet complet, avec <code>drawings</code> et <code>extras</code>. AniNim les cherche à côté de la scène et jusqu'à quatre dossiers plus haut.</p>
+<div class="table"><table>
+<thead><tr><th>Élément</th><th>Ce qui est repris</th></tr></thead>
+<tbody>
+<tr><td>Dessins</td><td>Niveaux Toonz Raster (<code>.tlv</code>) avec leur palette (<code>.tpl</code>), qui restent modifiables avec leurs styles. Images PNG, JPEG et TIFF</td></tr>
+<tr><td>Timeline</td><td>Expositions, images tenues, images d'arrêt, boucles, colonnes cachées ou verrouillées, opacité, dossiers</td></tr>
+<tr><td>Mouvements</td><td>Position, rotation, échelle, inclinaison, centre, clés et leurs courbes, pegs, liens entre colonnes, caméras</td></tr>
+<tr><td>Effets</td><td>Modes de fusion courants, Matte In et Matte Out</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Non repris :</strong> dessins vectoriels <code>.pli</code>, sons, sous-scènes, autres effets, profondeur Z, ordre SO, trajectoires, expressions, Plastic. Les styles à texture gardent seulement leur couleur. Une fenêtre liste ce qui manque dans la scène ouverte.</li>
+<li><strong>Mémoire :</strong> si tous les dessins dépassent 1,5 Go, seuls ceux qui apparaissent dans la timeline sont chargés.</li>
+</ul>
+
+<h3 id="exporter">Exporter</h3>
+<p><strong>File &gt; Export…</strong> (<code>Ctrl+E</code>). La vue Basic suffit le plus souvent ; Advanced ouvre tous les réglages. À gauche, un aperçu de l'image affichée et le résumé de ce qui sera écrit ; à droite, les formats en tuiles, puis les réglages.</p>
+<ul>
+<li><strong>Export</strong> écrit les images ou la vidéo.</li>
+<li><strong>Save and export</strong> enregistre d'abord la scène, puis exporte. Si la scène n'a pas encore de fichier, AniNim demande où l'enregistrer. Si tu annules, l'export ne part pas et la fenêtre reste ouverte.</li>
+</ul>
+<figure><a href="doc-images/export.png"><img src="doc-images/export.png" width="814" height="575" alt="La fenêtre d'export" loading="lazy"></a><figcaption>La vue Basic, réglée pour une vidéo MP4.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Format</th><th>ffmpeg</th><th>Transparence</th></tr></thead>
+<tbody>
+<tr><td>Séquence PNG</td><td>Non</td><td>Oui</td></tr>
+<tr><td>Séquence JPEG</td><td>Oui</td><td>Non</td></tr>
+<tr><td>Séquence TIFF</td><td>Non</td><td>Oui</td></tr>
+<tr><td>GIF animé</td><td>Non</td><td>Oui</td></tr>
+<tr><td>MP4 (H.264 ou H.265)</td><td>Oui</td><td>Non</td></tr>
+<tr><td>QuickTime ProRes</td><td>Oui</td><td>Oui</td></tr>
+<tr><td>WebM</td><td>Oui</td><td>Oui</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Basic :</strong> format, définition, plage d'images, cadence, son, fond transparent et destination.</li>
+<li><strong>Advanced :</strong> une image sur N, qualité (CRF) ou débit, préréglage d'encodage, yuv420p ou yuv444p, débit du son, profil de couleur, suréchantillonnage 2× ou 4×, calques masqués, noms de fichiers et une séquence par calque.</li>
+<li>L'onion skin, la light table, la grille et les sélections ne sont jamais exportées.</li>
+<li>Le son est retiré si la cadence ou « une image sur N » change la durée.</li>
+</ul>
+
+<h2 id="11-préférences">11. Préférences</h2>
+<p><strong>Edit &gt; Preferences</strong> (<code>Ctrl+,</code>) a six onglets.</p>
+<figure><a href="doc-images/preferences.png"><img src="doc-images/preferences.png" width="752" height="675" alt="La fenêtre des préférences, onglet Interface" loading="lazy"></a><figcaption>Les six onglets en haut. Ici, Interface.</figcaption></figure>
+<div class="table"><table>
+<thead><tr><th>Onglet</th><th>Contenu</th></tr></thead>
+<tbody>
+<tr><td>Interface</td><td><a href="#thèmes">Thème</a>, échelle de 60 à 200 %, couleur d'accent (bleu-vert <code>#3F8F86</code> par défaut). Panneaux affichés ou non sur la page en cours : leur place se choisit dans le menu <strong>Window</strong> ou en les glissant. Barre d'outils : noms, colonnes, personnalisation</td></tr>
+<tr><td>Drawing</td><td>Type de calque par défaut, onion skin des nouveaux calques, nouveau dessin sur image tenue, <a href="#poser-des-clés">clés automatiques</a>, panneau Color simple ou avancé, image de référence, couleurs d'onion skin, <a href="#out-of-peg">out of peg</a>, import de pinceaux</td></tr>
+<tr><td>Viewport</td><td>Effets à l'ouverture d'une scène : <strong>As left</strong> (comme à l'enregistrement), <strong>Shown</strong> (visibles) ou <strong>Hidden</strong> (masqués) ; <code>Maj+E</code> les bascule à tout moment et l'export les garde toujours. Masques toujours visibles, et modes de fusion si on le souhaite. Vitesses de zoom et de déplacement</td></tr>
+<tr><td>System</td><td><a href="#sauvegarde-automatique">Sauvegarde automatique</a> et son intervalle. Calcul des effets sur la carte graphique ou le processeur, pression par Wintab, association des fichiers <code>.anm</code></td></tr>
+<tr><td>Shortcuts</td><td><a href="#12-raccourcis-clavier">Raccourcis clavier</a></td></tr>
+<tr><td>Addons</td><td><a href="#addons">Addons</a> installés, activés ou non</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="thèmes">Thèmes</h3>
+<p><strong>Edit &gt; Preferences &gt; Interface &gt; Theme</strong> change les couleurs de toute l'interface, tout de suite et sans redémarrer. Le choix est gardé d'une session à l'autre.</p>
+<ul>
+<li><strong>Dark :</strong> le gris foncé habituel, par défaut.</li>
+<li><strong>Light :</strong> gris clair, textes et icônes foncés.</li>
+<li><strong>Darker :</strong> presque noir.</li>
+</ul>
+<p>La couleur d'accent est gardée d'un thème à l'autre. Le thème ne change ni les dessins, ni le fond de la scène, ni l'export.</p>
+<figure><a href="doc-images/themes.png"><img src="doc-images/themes.png" width="1560" height="460" alt="La même partie de l'interface avec les thèmes Dark, Light et Darker" loading="lazy"></a><figcaption>Dark, Light et Darker.</figcaption></figure>
+<p>Les réglages de la carte graphique sont grisés si aucune carte utilisable n'est trouvée.</p>
+
+<h2 id="12-raccourcis-clavier">12. Raccourcis clavier</h2>
+<p>Les raccourcis des quatre premiers tableaux se changent dans <strong>Preferences &gt; Shortcuts</strong>. Donner une touche déjà prise la retire à l'autre commande. Les infobulles continuent d'afficher les touches d'origine.</p>
+<figure><a href="doc-images/raccourcis.png"><img src="doc-images/raccourcis.png" width="752" height="675" alt="L'onglet Shortcuts" loading="lazy"></a><figcaption>Clique sur une touche, puis tape la nouvelle. La flèche remet celle d'origine, la croix la retire.</figcaption></figure>
+
+<h3 id="lecture-2">Lecture</h3>
+<div class="table"><table>
+<thead><tr><th>Touche</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><code>Espace</code></td><td>Lire / arrêter</td></tr>
+<tr><td><code>←</code> <code>→</code></td><td>Image précédente / suivante</td></tr>
+<tr><td><code>Ctrl+←</code> <code>Ctrl+→</code></td><td>Clé ou dessin précédent / suivant</td></tr>
+<tr><td><code>Début</code> <code>Fin</code></td><td>Première / dernière image</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="calques-et-dessins">Calques et dessins</h3>
+<div class="table"><table>
+<thead><tr><th>Touche</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><code>Alt+N</code></td><td>Nouveau calque (type par défaut)</td></tr>
+<tr><td><code>Alt+V</code> <code>Alt+T</code></td><td>Nouveau calque Vector / Toon Raster</td></tr>
+<tr><td><code>Alt+G</code> <code>Ctrl+G</code></td><td>Nouveau groupe / grouper la sélection</td></tr>
+<tr><td><code>Ctrl+P</code> <code>Alt+P</code></td><td>Parenter au dernier calque sélectionné / retirer le parent</td></tr>
+<tr><td><code>↑</code> <code>↓</code></td><td>Calque au-dessus / en dessous</td></tr>
+<tr><td><code>Maj+N</code></td><td>Nouveau dessin</td></tr>
+<tr><td><code>D</code></td><td>Dupliquer le dessin, ou les calques si le curseur est sur la partie des calques</td></tr>
+<tr><td><code>Suppr</code> <code>Retour arrière</code></td><td>Supprimer la sélection</td></tr>
+<tr><td><code>Ctrl+Maj+R</code></td><td>Inverser les images</td></tr>
+<tr><td><code>L</code></td><td>Mettre en boucle</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="fichier-édition-et-affichage">Fichier, édition et affichage</h3>
+<div class="table"><table>
+<thead><tr><th>Touche</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><code>Ctrl+N</code> <code>Ctrl+O</code></td><td>Nouvelle scène / ouvrir</td></tr>
+<tr><td><code>Ctrl+S</code> <code>Ctrl+Maj+S</code></td><td>Enregistrer / enregistrer sous</td></tr>
+<tr><td><code>Ctrl+E</code></td><td>Exporter</td></tr>
+<tr><td><code>Ctrl+Z</code> <code>Ctrl+Maj+Z</code></td><td>Annuler / rétablir</td></tr>
+<tr><td><code>Ctrl+R</code></td><td><a href="#répéter">Répéter la dernière opération</a></td></tr>
+<tr><td><code>Ctrl+,</code></td><td>Préférences</td></tr>
+<tr><td><code>F1</code> à <code>F4</code></td><td>Draw, Xsheet, Animate, Compose</td></tr>
+<tr><td><code>0</code></td><td>Recadrer la vue</td></tr>
+<tr><td><code>Maj+C</code></td><td>Vue caméra : seulement l'intérieur du cadre, ou aussi ce qu'il y a autour</td></tr>
+<tr><td><code>Maj+O</code> <code>Maj+E</code></td><td>Onion skin / effets</td></tr>
+<tr><td><code>Alt+Maj+P</code></td><td>Out of peg : tout remettre en place</td></tr>
+<tr><td><code>Maj+G</code> <code>Maj+H</code></td><td>Grille / vue en miroir</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="outils">Outils</h3>
+<div class="table"><table>
+<thead><tr><th>Touche</th><th>Outil</th><th>Touche</th><th>Outil</th></tr></thead>
+<tbody>
+<tr><td><code>B</code></td><td>Brush</td><td><code>E</code></td><td>Eraser</td></tr>
+<tr><td><code>P</code></td><td>Paint Brush</td><td><code>F</code></td><td>Fill</td></tr>
+<tr><td><code>G</code></td><td>Geometric</td><td><code>Y</code></td><td>Type</td></tr>
+<tr><td><code>S</code></td><td>Selection</td><td><code>A</code></td><td>Animate</td></tr>
+<tr><td><code>K</code></td><td>Style Picker</td><td><code>R</code></td><td>RGB Picker</td></tr>
+<tr><td><code>C</code></td><td>Control Point Editor</td><td><code>M</code></td><td>Pinch</td></tr>
+<tr><td><code>V</code></td><td>Skeleton</td><td><code>O</code></td><td>Hook</td></tr>
+<tr><td><code>H</code></td><td>Hand</td><td><code>Z</code></td><td>Zoom</td></tr>
+<tr><td><code>Maj+T</code></td><td>Tape</td><td><code>[</code> <code>]</code></td><td>Taille du pinceau</td></tr>
+<tr><td><code>Maj+P</code></td><td>Out of peg</td><td></td><td></td></tr>
+</tbody>
+</table></div>
+
+<h3 id="touches-fixes">Touches fixes</h3>
+<p>Elles agissent quand le pointeur est sur l'éditeur concerné.</p>
+<div class="table"><table>
+<thead><tr><th>Éditeur</th><th>Touches</th></tr></thead>
+<tbody>
+<tr><td>Viewport, outil Animate</td><td><code>G</code> <code>R</code> <code>S</code>, puis <code>X</code> ou <code>Y</code>, puis un nombre</td></tr>
+<tr><td>Graph Editor</td><td><code>G</code> déplacer, <code>S</code> échelle, <code>X</code> ou <code>Y</code> pour l'axe, <code>I</code> insérer une clé, <code>A</code> tout sélectionner, <code>T</code> interpolation suivante, <code>V</code> poignée suivante, <code>Maj+D</code> dupliquer, <code>Ctrl+C</code> / <code>Ctrl+V</code>, <code>Ctrl+Maj+V</code> coller en miroir, <code>Suppr</code> ou <code>X</code> supprimer, <code>Début</code> tout voir</td></tr>
+<tr><td>Panneau Curve (modificateurs)</td><td><code>Ctrl+C</code> copier, <code>Ctrl+X</code> couper, <code>Ctrl+V</code> coller, <code>Ctrl+D</code> dupliquer, <code>Ctrl+A</code> tout sélectionner, <code>Suppr</code> ou <code>X</code> supprimer</td></tr>
+<tr><td>Timeline et Xsheet</td><td><code>Ctrl+C</code> copier, <code>Ctrl+X</code> couper, <code>Ctrl+V</code> coller, <code>Ctrl+D</code> répéter les images choisies juste après, <code>Ctrl+A</code> choisir toutes les images du calque, <code>Suppr</code> effacer. Sans sélection, c'est l'image sous la tête de lecture. Coller insère à la tête de lecture, aussi sur un autre calque du même type, qui reçoit ses propres copies des dessins. <code>Ctrl+D</code> et <code>Ctrl+A</code> se changent dans les préférences</td></tr>
+<tr><td>Partie des calques, dans la Timeline et la Xsheet</td><td><code>Ctrl+C</code>, <code>Ctrl+X</code>, <code>Ctrl+V</code> copier, couper et coller les calques, <code>D</code> ou <code>Ctrl+D</code> les dupliquer</td></tr>
+<tr><td>Panneau Color, curseur dessus</td><td><code>Ctrl+C</code> / <code>Ctrl+V</code> copier et coller les styles, <code>Ctrl</code> + clic et <code>Maj</code> + clic en sélectionner plusieurs</td></tr>
+<tr><td>Compositeur</td><td><code>Maj+A</code> ajouter, <code>A</code> tout sélectionner, <code>M</code> muet, <code>P</code> aperçu, <code>Maj+D</code> dupliquer, <code>X</code> ou <code>Suppr</code> supprimer, <code>Début</code> tout voir</td></tr>
+</tbody>
+</table></div>
+
+<h1 id="comprendre-et-maintenir-le-projet">Comprendre et maintenir le projet</h1>
+
+<h2 id="13-dossiers-et-données">13. Dossiers et données</h2>
+
+<h3 id="dans-le-projet">Dans le projet</h3>
+<div class="table"><table>
+<thead><tr><th>Élément</th><th>Contenu</th></tr></thead>
+<tbody>
+<tr><td><a href="app">app/</a></td><td>Le code de l'application</td></tr>
+<tr><td><a href="installer">installer/</a></td><td>Le script de l'installeur</td></tr>
+<tr><td><a href="addons">addons/</a></td><td>Les addons fournis et le <a href="addons/guide.html">guide</a> pour en créer. AniNim lit ce dossier s'il est à côté de l'exe, ou à côté du dossier de l'exe</td></tr>
+<tr><td><a href="doc-images">doc-images/</a></td><td>Les images de cette documentation et du guide</td></tr>
+<tr><td><a href="app/assets">app/assets/</a></td><td>Logo, icônes, police et leurs <a href="app/assets/LICENSES.md">licences</a></td></tr>
+<tr><td><a href="app/demo.t2rs">app/demo.t2rs</a></td><td>Scène de démonstration</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="les-réglages-dans-appdataaninim">Les réglages, dans <code>%APPDATA%\AniNim</code></h3>
+<div class="table"><table>
+<thead><tr><th>Fichier</th><th>Contenu</th></tr></thead>
+<tbody>
+<tr><td><code>preferences.json</code></td><td>Préférences, panneaux, raccourcis, fichiers récents</td></tr>
+<tr><td><code>window.json</code></td><td>Position et taille de la fenêtre à la dernière fermeture</td></tr>
+<tr><td><code>brushes.json</code></td><td>Tes pinceaux et les pinceaux fournis que tu as modifiés</td></tr>
+<tr><td><code>autosave/</code></td><td>Les copies de la <a href="#sauvegarde-automatique">sauvegarde automatique</a>, un dossier par AniNim ouvert, supprimé à la fermeture. Un dossier qui reste vient d'un plantage</td></tr>
+<tr><td><code>addons/</code></td><td>Les addons installés ou créés depuis AniNim. Les versions remplacées vont dans <code>addons-old/</code></td></tr>
+<tr><td><code>crash.log</code></td><td>Détail de chaque plantage : le premier fichier à regarder</td></tr>
+<tr><td><code>fx-trace.log</code></td><td>Journal du moteur d'effets, remis à zéro à chaque lancement</td></tr>
+</tbody>
+</table></div>
+<p>Au premier lancement, les réglages des anciens dossiers <code>Aninime</code> ou <code>Tahoma2D RS</code> ont été copiés. Depuis la 0.2.12, le dossier prend la nouvelle écriture du nom, AniNim, au premier lancement ; son contenu ne change pas.</p>
+
+<h3 id="le-format-anm">Le format <code>.anm</code></h3>
+<p>C'est un fichier zip : <code>project.json</code> (la scène), <code>drawings/</code> (un fichier par dessin), <code>preview.png</code> (la vignette) et <code>info.json</code> (nom, taille, cadence).</p>
+<ul>
+<li><strong>Les dessins</strong> sont en <code>.png</code> (Raster), <code>.cm</code> (Toon Raster : styles et tons, compressés par zlib) ou <code>.strokes</code> (Vector : traits en JSON, compressés par zlib). Un dessin vide n'a pas de fichier. <code>project.json</code> donne la taille de la toile et le rectangle dessiné.</li>
+<li><strong>Avant la 0.2.9</strong>, les dessins étaient écrits dans <code>project.json</code>, toile entière. Ces fichiers s'ouvrent toujours.</li>
+<li><strong>L'enregistrement</strong> écrit un fichier temporaire à côté, attend qu'il soit sur le disque, puis lui donne la place de l'ancien. Un échec n'abîme donc pas la version précédente.</li>
+</ul>
+
+<h3 id="les-dessins-en-mémoire">Les dessins en mémoire</h3>
+<p>Un dessin Raster ou Toon Raster ne garde que le rectangle qui contient quelque chose, et rien du tout s'il est vide. Pendant un trait, il reprend toute la toile, puis il est réduit au lever du stylet. L'annulation en profite aussi. Les octets déjà compressés restent avec chaque dessin : c'est ce qui rend l'enregistrement et la sauvegarde automatique rapides.</p>
+<p>Mesures sur une scène de 86 dessins : une fois la scène ouverte, AniNim occupe 484 Mo de mémoire au lieu de 1 080. Mesuré à part, un nouvel enregistrement prend 0,03 seconde au lieu de 2,2. Un dessin qui touche deux coins opposés de la toile, un décor ou une vidéo ne gagnent rien en mémoire.</p>
+
+<h2 id="14-le-code">14. Le code</h2>
+<p>Environ 34 300 lignes dans <a href="app/src">app/src</a>. Interface : eframe/egui 0.29. Dessin sur processeur : tiny-skia. Carte graphique : wgpu 22, par Vulkan uniquement.</p>
+
+<h3 id="les-modules">Les modules</h3>
+<div class="table"><table>
+<thead><tr><th>Domaine</th><th>Fichiers</th></tr></thead>
+<tbody>
+<tr><td>Application</td><td><code>main</code> (démarrage, journal de plantage), <code>loading</code> (écran de chargement), <code>place</code> (position de la fenêtre), <code>app</code> (état, menus, annulation, lecture), <code>prefs</code>, <code>shortcuts</code></td></tr>
+<tr><td>Interface</td><td><code>areas</code> (pages, panneaux, préférences), <code>panels</code> (Properties, Stage, couleurs), <code>reference</code> (image de référence), <code>dialogs</code> (accueil, document, export), <code>popup</code>, <code>widgets</code>, <code>theme</code>, <code>icons</code>, <code>icon_data</code>, <code>color_picker</code>, <code>logo</code>, <code>logo_pixels</code></td></tr>
+<tr><td>Scène</td><td><code>model</code> (niveaux, dessins, objets), <code>groups</code>, <code>layer_clip</code> (calques copiés et dupliqués), <code>repeat</code> (<code>Ctrl+R</code>), <code>loop_tool</code> (colonnes et boucles), <code>curve</code>, <code>modifiers</code> (et leur panneau, <code>modifier_panel</code>), <code>rig</code>, <code>toonz</code> (lecture des <code>.tnz</code>, <code>.tlv</code> et <code>.tpl</code>)</td></tr>
+<tr><td>Éditeurs</td><td><code>canvas</code> (viewport et gestes), <code>pegs</code> (out of peg et dessins de l'onion skin), <code>timeline</code> (timeline et Xsheet), <code>curve_editor</code>, <code>node_editor</code></td></tr>
+<tr><td>Dessin</td><td><code>tools</code>, <code>brush_engine</code>, <code>brush_library</code>, <code>brush_import</code>, <code>brush_panel</code>, <code>raster_tools</code>, <code>vector_tools</code></td></tr>
+<tr><td>Image</td><td><code>render</code> (rendu et caches), <code>node_fx</code> (graphe et effets sur processeur), <code>node_stack</code> (calques, groupes et Merge dans le graphe), <code>node_layout</code> (rangement des nodes, groupes dépliés), <code>through</code> (calques d'un groupe fondus avec ce qui est dessous), <code>gpu_fx</code> et <code>fx.wgsl</code> (effets sur carte graphique), <code>gpu_view</code> (mélange instantané du viewport)</td></tr>
+<tr><td>Addons</td><td><code>addons</code> (lecture des dossiers, installation, page des préférences, fenêtre des commandes), <code>addon.wgsl</code> (ce que reçoit un effet), <code>script</code> (fonctions de la scène, communes aux deux langages), <code>python</code> (lecture de <code>addon.py</code>, échange avec Python), <code>lua</code> (interpréteur Lua), <code>pies</code> (les pies), <code>app/assets/addon</code> (modèle de New addon)</td></tr>
+<tr><td>Fichiers et système</td><td><code>io</code> (scènes, export), <code>autosave</code> (copies automatiques et récupération), <code>media</code> (images, vidéo, son), <code>assoc</code> (association des fichiers), <code>tablet</code> (Wintab, inclinaison du stylet), <code>dpi</code> (écrans), <code>fxlog</code></td></tr>
+</tbody>
+</table></div>
+
+<h3 id="comment-une-image-avec-effets-est-calculée">Comment une image avec effets est calculée</h3>
+<ol>
+<li>Le graphe est évalué par <code>node_fx</code>. Chaque effet ne travaille que sur la partie dessinée, plus sa portée.</li>
+<li>Chaque node est calculé sur la carte graphique s'il en profite. En cas d'erreur, tout repasse sur le processeur pour le reste de la session.</li>
+<li>Les résultats des nodes sont gardés selon <strong>ce qu'ils montrent</strong> (768 Mo). Un dessin tenu n'est calculé qu'une fois.</li>
+<li>Le viewport garde environ 512 Mo d'images finies et les calcule en arrière-plan.</li>
+</ol>
+<p>Un effet d'addon suit le même chemin, mais seulement sur la carte graphique. Son code est vérifié à la lecture par <code>naga</code>, le vérificateur de shaders de wgpu. Si la carte le refuse, seul cet effet est écarté. La scène garde son nom (<code>addon/effet</code>), pas son code.</p>
+<p><strong>Une commande en Python</strong> tourne dans un processus à part. Il demande à AniNim, ligne par ligne, chaque chose à lire ou à changer (<code>app/assets/addon/bridge.py</code>). <strong>Une commande en Lua</strong> tourne dans AniNim, avec un interpréteur écrit pour lui : aucune bibliothèque n'a été ajoutée. Dans les deux cas, la commande travaille sur une copie de la scène, gardée seulement si elle réussit.</p>
+<p>Outline, Drop Shadow, Transform et Flip restent sur le processeur. Les shaders ont été écrits pour AniNim en s'inspirant des méthodes de Blender, sans copier son code.</p>
+<p>Temps mesurés le 10 décembre sur une image 4K :</p>
+<div class="table"><table>
+<thead><tr><th>Effet</th><th>Processeur</th><th>Carte graphique</th></tr></thead>
+<tbody>
+<tr><td>Bloom</td><td>158 ms</td><td>24 ms</td></tr>
+<tr><td>Turbulence</td><td>109 ms</td><td>25 ms</td></tr>
+<tr><td>Flou</td><td>57 ms</td><td>29 ms</td></tr>
+<tr><td>HSV</td><td>34 ms</td><td>18 ms</td></tr>
+<tr><td>Noise</td><td>29 ms</td><td>15 ms</td></tr>
+</tbody>
+</table></div>
+<p>Les effets diffèrent d'au plus 1 niveau sur 255 entre les deux. Le mélange instantané diffère du rendu final d'au plus 2.</p>
+
+<h3 id="compiler">Compiler</h3>
+<p>Avec Rust et les outils C++ de Visual Studio, depuis le dossier <code>app/</code> :</p>
+<pre><code class="powershell">cargo build --release
+</code></pre>
+<p>Sans Visual Studio, ce script utilise le <em>linker</em> fourni avec Rust. Il installe ce qui manque avec <code>rustup</code> :</p>
+<pre><code class="powershell">powershell -ExecutionPolicy Bypass -File .\build-gnullvm.ps1
+</code></pre>
+<p>L'application est alors dans <code>app/target/release/AniNim.exe</code>. Pour en faire un installeur, avec <a href="https://nsis.sourceforge.io">NSIS</a> 3, depuis le dossier du projet :</p>
+<pre><code class="powershell">makensis installer/aninim.nsi
+</code></pre>
+<p>Il arrive dans <code>dist/</code>, avec le numéro de version de l'exe.</p>
+<ul>
+<li><strong>Numéro de version :</strong> il est dans <code>app/Cargo.toml</code> et monte à chaque modification livrée (0.2.12, 0.2.13, 0.2.14…). L'écran d'accueil et les propriétés de l'exe dans Windows l'affichent.</li>
+<li><code>build.rs</code> dessine les icônes de l'exe et des fichiers à partir des SVG de <code>app/assets</code>.</li>
+</ul>
+
+<h3 id="tester">Tester</h3>
+<pre><code class="powershell">cargo test --release
+</code></pre>
+<p>Au 26 décembre : <strong>409 tests réussis, 0 échec, 10 ignorés</strong> (ils se lancent à la main). Ils simulent de vrais gestes, mais ne remplacent pas un essai avec une tablette et deux écrans.</p>
+<p>Les tests enregistrent leurs réglages et leurs pinceaux dans un dossier temporaire (<code>%TEMP%\aninim-tests-…</code>), jamais dans <code>%APPDATA%\AniNim</code>. Un test le vérifie.</p>
+<p>Le test ignoré <code>shots</code> dessine l'interface hors écran et enregistre des images, pour vérifier un changement sans ouvrir l'application :</p>
+<pre><code class="powershell">$env:ANINIM_SHOTS = "$env:TEMP"; cargo test --release shots -- --ignored
+</code></pre>
+<p>Les images <code>doc-….png</code> sont celles de cette documentation. Elles montrent une scène, <code>cube.anm</code>, qui n'est pas dans le dépôt : le test la cherche à côté de <code>app/</code>. <a href="app/assets/doc-images.py">app/assets/doc-images.py</a> les découpe et les range dans <a href="doc-images">doc-images/</a> (il demande Pillow) :</p>
+<pre><code class="powershell">python assets\doc-images.py "$env:TEMP" ..\doc-images
+</code></pre>
+
+<h3 id="pièges-connus">Pièges connus</h3>
+<ul>
+<li><strong>Vulkan seulement :</strong> le pilote OpenGL d'AMD plante dès que wgpu liste les cartes sur un portable AMD + NVIDIA.</li>
+<li><strong>8192 px :</strong> la plupart des cartes refusent une texture ou une fenêtre plus grande. Les effets et la taille de la fenêtre sont bornés en conséquence.</li>
+<li><strong>Textures libérées trop tôt :</strong> egui-wgpu 0.29.1 détruisait une texture avant l'envoi de la dernière image qui l'affiche, et AniNim se fermait (« Texture … has been destroyed » dans <code>crash.log</code>). AniNim utilise donc une copie corrigée, dans <code>app/vendor/egui-wgpu</code>, qui les libère après l'envoi. À garder tant qu'eframe reste en 0.29.</li>
+<li><strong>Changement d'écran :</strong> l'échelle de l'interface ne change jamais pendant un geste ou un déplacement de fenêtre.</li>
+</ul>
+
+<h2 id="15-limites-problèmes-ouverts-et-idées">15. Limites, problèmes ouverts et idées</h2>
+
+<h3 id="problèmes-ouverts">Problèmes ouverts</h3>
+<ul>
+<li><strong>Glitch à la création d'un nouveau fichier</strong>, signalé le 11 décembre. Les journaux ne montrent rien. Il manque une description : image figée, fausse, clignotement ?</li>
+<li><strong>Journal <code>fx-trace.log</code> :</strong> toujours actif, à retirer quand les effets seront stables.</li>
+</ul>
+
+<h3 id="à-confirmer-à-lusage">À confirmer à l'usage</h3>
+<p>Ces points sont corrigés et testés par simulation, mais aucun retour ne les confirme dans les messages :</p>
+<ul>
+<li>la limite de taille de la fenêtre, contre le plantage en changeant d'écran ;</li>
+<li>la latence du curseur ;</li>
+<li>le clic milieu qui choisissait un pinceau, jamais reproduit ;</li>
+<li>l'affichage instantané des mélanges et des masques, et l'aperçu au survol ;</li>
+<li>le nouveau panneau Brushes, les addons, les pies et la plage de lecture, vérifiés par des tests et des images, pas encore à la main ;</li>
+<li>la fin des traits rapides (0.2.13), testée par simulation avec Windows Ink, Wintab et la souris, pas encore avec une vraie tablette ;</li>
+<li>l'inclinaison du stylet, testée par simulation, jamais avec une vraie tablette.</li>
+</ul>
+
+<h3 id="limites-actuelles">Limites actuelles</h3>
+<ul>
+<li><strong>Absents :</strong> outils Plastic, Symmetry et Perspective Grid, aimantation, stop-motion, cleanup, lecture des dessins vectoriels de Tahoma2D (<code>.pli</code>) et enregistrement en <code>.tnz</code>.</li>
+<li><strong>Graph Editor :</strong> l'essentiel de Blender, sans les drivers, le curseur 2D ni l'édition proportionnelle.</li>
+<li><strong>Pinceaux humides</strong> avec une fin effilée : le trait garde un léger retard sur le stylet.</li>
+<li><strong>Addons :</strong> effets, commandes et pies seulement. Pas de nouvel outil, panneau, pinceau ni format de fichier. Le Python d'un addon n'est pas isolé : il a les mêmes droits que toi. Le Lua est un sous-ensemble du langage, sans coroutines ni <code>goto</code>. La fenêtre est figée pendant qu'une commande tourne. Un effet avec une boucle sans fin peut bloquer la carte graphique et fermer AniNim.</li>
+<li><strong>Mode de secours (OpenGL) :</strong> effets sur processeur, pas de mélange instantané.</li>
+</ul>
+
+<h3 id="licence">Licence</h3>
+<p>AniNim est un logiciel libre, sous <a href="LICENSE">licence GNU GPL</a>, version 3 ou ultérieure : chacun peut l'utiliser, le modifier et le partager, à condition de garder cette licence et de donner le code source. La plupart des icônes viennent de Blender (GPL), celles des outils de Tahoma2D (BSD), et la police est Inter (OFL). Le détail est dans <a href="app/assets/LICENSES.md">LICENSES.md</a>.</p>
+
+<h2 id="16-historique">16. Historique</h2>
+
+<h3 id="les-étapes">Les étapes</h3>
+<p>Les heures des messages étant en temps universel, une séance du soir peut porter la date de la veille.</p>
+<div class="table"><table>
+<thead><tr><th>Date</th><th>Étape</th></tr></thead>
+<tbody>
+<tr><td><strong>30 nov.</strong></td><td>Analyse du dossier de départ, qui ne contenait qu'un « Hello, world! ». Première version complète : dessin, Xsheet, courbes, boucles, pinceaux, compositeur. Étude ciblée de Blender et Tahoma2D, 26 outils, icônes, police Inter. Interface aérée à panneaux flottants</td></tr>
+<tr><td><strong>1er déc.</strong></td><td>Préférences, échelle, barre d'outils personnalisable, timeline pleine largeur. Panneaux empilables, mode Xsheet, raccourcis modifiables. Thème gris neutre, menu Window, gizmo Animate. Écran d'accueil, import d'images, vidéos et sons, light table. Groupes de calques, import Procreate réparé, éditeurs ancrables</td></tr>
+<tr><td><strong>2 déc., matin</strong></td><td>Format par calque, gomme avec le pinceau, réglages de pinceaux en dix onglets, grain, préréglages refaits. Trait qui sautait au centre au lever du stylet : corrigé. Pinceaux sur Toon Raster, fenêtre d'export, zoom <code>Ctrl</code> + clic milieu, onion skin Frames / Exposed Frames Only</td></tr>
+<tr><td><strong>2 déc., après-midi</strong></td><td>Remplissage en glissant, Sample All Layers, courbes en escalier, sous-menus latéraux, sélection sur plusieurs calques. Journal de plantage, changement d'écran, nom Aninime et icône, optimisation (composition de 89 à 36 ms), traits nets en 4K</td></tr>
+<tr><td><strong>2 déc., soir</strong></td><td>Gomme avec <code>Ctrl</code>, réglages par outil, pression par Wintab, scène qui retient son état, pinceaux enregistrés automatiquement. Nom AniNim, icônes, format <code>.anm</code></td></tr>
+<tr><td><strong>3 déc.</strong></td><td>Boucles sur plusieurs calques et à l'image près, parentage, pinceau retenu par fichier, Smooth refait, retard du 2B Soft Pencil supprimé, sélection multiple dans Stage, opacité dans la timeline</td></tr>
+<tr><td><strong>8 déc.</strong></td><td>Une palette par calque, images avec effets chargées en avance, bouton hors-champ, place des nouveaux calques</td></tr>
+<tr><td><strong>9 déc.</strong></td><td>Compositeur fluide, <code>Maj</code> et <code>Alt</code> sur les nodes, Open recent, light table à voile blanc, onion skin fixe, latence du curseur, roue de couleur fidèle au style, effets hors cadre, bloom réparé</td></tr>
+<tr><td><strong>10 déc.</strong></td><td>Plan de performance en 8 étapes : étapes 1 à 6 faites (calcul en arrière-plan, mémoire des résultats, zone dessinée seulement), étape 7 écartée, étape 8 faite (effets sur carte graphique, au choix). Lecture fluide et stable pendant le zoom</td></tr>
+<tr><td><strong>11 déc.</strong></td><td>17 modes de fusion et aperçu au survol, mélanges et masques instantanés, réglage associé, plantage de la fenêtre trop grande corrigé</td></tr>
+<tr><td><strong>14 déc.</strong></td><td>Cette documentation. Les tests n'écrivent plus dans les réglages personnels</td></tr>
+<tr><td><strong>24 déc.</strong></td><td>Panneau Brushes plus dense : vignettes, liste fine ou grands traits, filtre par catégorie. Système d'addons (effets et commandes) et guide. Commandes en Python ou en Lua, à la place d'un petit langage propre à AniNim ; un seul addon fourni, Pie Menu, les autres ont été retirés. Menus circulaires personnalisables. Documentation et guide en HTML, avec de nombreuses images et un mode clair ou sombre. Cases à cocher redessinées, plus visibles. Plage de lecture par clic droit sur les numéros d'images : avant, « Set play range » prenait la seule image cliquée, et la lecture y restait bloquée. Fenêtre de boucle refaite, qui ne s'ouvre plus toute seule. Effets visibles ou non à l'ouverture. Préférences refaites en six onglets. Fenêtre des menus circulaires réorganisée, avec création de menus. Menus du haut plus espacés. Light table : le décor reste visible sous le voile, au lieu de disparaître. Inclinaison du stylet. Geometric trace avec la texture du pinceau sur Toon Raster. Menu Window en simples cases à cocher. Panneau Color refait : opacité plus visible, image de référence avec loupe et fenêtre, mode Simple ou Advanced ; Studio palettes retirées. Changer la couleur modifie toujours le style actif, sans case à cocher. Le premier calque au lancement est du type par défaut : avant, il restait en Raster. Les piles de panneaux restent collées en haut et à la timeline. Couleurs des styles animables, visibles dans la timeline et le Graph Editor. Styles sélectionnables, à copier et coller entre calques. Tous les menus circulaires peuvent être supprimés, y compris ceux des addons, qu'on peut remettre. Slider d'opacité plus fin et styles plus espacés dans le panneau Color. Écran d'accueil presque carré. Fenêtre d'export refaite, avec aperçu, formats en tuiles et « Save and export ». Pages et couleur d'accent par défaut revues : canvas plus large, bleu-vert. Chaque modification est désormais notée dans cette documentation</td></tr>
+<tr><td><strong>25 déc.</strong></td><td>La gomme et le pinceau ont chacun leur brush, retenue dans chaque fichier. Avec <code>Ctrl</code>, la brush de la gomme efface et le pinceau reste affiché comme outil choisi. <strong>Version 0.2.0 :</strong> numéro de version sur l'écran d'accueil, un peu plus large. <strong>Version 0.2.1 :</strong> plantage corrigé, quand une image de l'interface était supprimée pendant qu'elle s'affichait encore. <strong>Version 0.2.2 :</strong> <code>Ctrl+C</code>, <code>Ctrl+X</code>, <code>Ctrl+V</code>, <code>Ctrl+D</code> et <code>Ctrl+A</code> sur les images de la timeline. Avant, <code>Ctrl+V</code> ne faisait rien si le presse-papiers de Windows ne contenait pas de texte. <strong>Version 0.2.3 :</strong> plage d'images sur les modificateurs, avec entrée et sortie progressives. Images de la documentation refaites avec la scène <code>doc.anm</code>. <strong>Version 0.2.4 :</strong> ouverture des <a href="#scènes-tahoma2d">scènes Tahoma2D et OpenToonz</a>. <strong>Version 0.2.5 :</strong> écran de chargement avec le logo de l'interface. <strong>Version 0.2.6 :</strong> l'outil Selection commence en main levée (Freehand). Pendant le chargement, le logo est seul, un peu plus grand et avec le nom AniNim, sans fond ni fondu. La fenêtre apparaît directement à sa taille et reprend la position qu'elle avait à la fermeture. <strong>Version 0.2.7 :</strong> <a href="#sauvegarde-automatique">sauvegarde automatique</a>, réglable dans les préférences, avec récupération après un plantage. Nom plus petit sur le logo de chargement <strong>Version 0.2.8 :</strong> outil Out of peg, pour déplacer, tourner, agrandir et aligner les dessins de l'onion skin. Écran de chargement : nom plus petit, avec le numéro de version à côté. <strong>Version 0.2.9 :</strong> mémoire et enregistrement allégés. Seule la zone dessinée est gardée en mémoire, et seuls les dessins modifiés sont compressés à l'enregistrement. <strong>Version 0.2.10 :</strong> apparence des menus circulaires réglable (noms, raccourcis, taille du cercle et des boutons, anneau central). <strong>Version 0.2.11 :</strong> fenêtre des menus circulaires refaite, plus simple, et arrondi des boutons réglable. <strong>Version 0.2.12 :</strong> le logiciel s'écrit désormais AniNim, avec une majuscule au A et au N, partout : écran de chargement, écran d'accueil, fenêtre, messages, <code>AniNim.exe</code>, type des fichiers dans Windows et documentation. Les réglages, les brushes, les addons autorisés et les scènes <code>.anm</code> sont conservés.</td></tr>
+<tr><td><strong>26 déc.</strong></td><td><strong>Version 0.2.13 :</strong> fin des traits corrigée. Après un trait rapide, une ligne droite d'épaisseur constante prolongeait le trait dans la direction du geste : les mouvements du stylet en l'air, reçus en même temps que le lever ou juste avant, étaient dessinés avec la dernière pression. Le trait s'arrête maintenant au lever, avec toutes les brushes et sur les trois types de calque. Deux traits très rapprochés ne sont plus reliés, et un trait très bref n'est plus perdu quand l'affichage ralentit. <strong>Version 0.2.14 :</strong> chaque pie a sa propre apparence, et les menus circulaires s'appellent maintenant des pies. <strong>Version 0.2.15 :</strong> copier, couper, coller et dupliquer les calques depuis la timeline. <code>Ctrl+P</code> parente les calques sélectionnés, <code>Alt+P</code> retire le parent ; la remise en place d'out of peg passe sur <code>Alt+Maj+P</code>. Parentage indiqué discrètement dans la timeline. Panneau Stage : un clic du stylet qui glisse un peu sélectionne quand même le calque. <strong>Version 0.2.16 :</strong> réglages d'onion skin : l'opacité de chaque image se règle sur une courbe, avec une opacité globale. Ils s'ouvrent par clic droit dans la barre d'onion skin, ou en panneau complet par le menu Window. Avec la light table, l'onion skin reste au-dessus du voile. <strong>Version 0.2.17 :</strong> <a href="#le-panneau-curve">panneau Curve</a> refait, plus simple et toujours affiché, grisé sans courbe sélectionnée. <a href="#les-modificateurs">Modificateurs</a> en conteneurs, à déplacer, sélectionner, masquer, copier et coller entre courbes. Plusieurs courbes sélectionnables, qui reçoivent le même modificateur en une fois. <strong>Version 0.2.18 :</strong> l'anneau au milieu d'une pie garde toujours la même taille, quelle que soit celle du cercle. <strong>Version 0.2.19 :</strong> les fenêtres se déplacent seulement par le haut. Avant, on pouvait aussi les déplacer en tenant une partie vide, n'importe où dedans. <strong>Version 0.2.20 :</strong> plus aucune fenêtre fixe. Les préférences et les boîtes de dialogue se déplacent aussi par le haut. <strong>Version 0.2.21 :</strong> le bandeau de l'out of peg n'a plus d'œil, il garde seulement Back on pegs. <strong>Version 0.2.22 :</strong> les petites tailles de pinceau, jusqu'à 30 px, se règlent plus finement. Un clic droit sur la taille l'aimante, un autre retire l'aimant. <strong>Version 0.2.23 :</strong> les tailles aimantées retiennent plus fort. Garder <code>B</code> ou <code>E</code> règle la taille après une courte latence. Le cercle de réglage ne reste plus affiché quand la fenêtre manque le relâchement de la touche. <strong>Version 0.2.24 :</strong> les tailles aimantées retiennent aussi bien un geste rapide qu'un geste lent. Latence de <code>B</code> et <code>E</code> réduite de moitié. Le réglage fin s'arrête à 15 px au lieu de 30. <strong>Version 0.2.25 :</strong> plantage corrigé. Supprimer une pie que tu as créée avec <strong>Delete pie</strong> pouvait fermer AniNim d'un coup. <strong>Version 0.2.26 :</strong> tous les sliders ont le dessin de celui de l'onion skin, une ligne fine avec un rond. Dans les en-têtes de calque, l'opacité est écrite au-dessus de sa ligne. <strong>Version 0.2.27 :</strong> l'opacité dans les en-têtes de calque reprend son dessin d'avant. Les réglages dans les nodes du compositeur, comme Factor, ont maintenant ce slider. <strong>Version 0.2.28 :</strong> dans la roue de couleur, un double-clic près du blanc, du noir ou de la couleur pure va exactement dessus. <strong>Version 0.2.29 :</strong> dans les en-têtes de calque, l'opacité a la même hauteur et les mêmes coins que le mode de fusion. <strong>Version 0.2.30 :</strong> changer un réglage ne pose plus de clé. On l'ajoute par le <a href="#poser-des-clés">clic droit</a>. L'ancien comportement reste disponible dans les préférences. <strong>Version 0.2.31 :</strong> <code>Ctrl+R</code> répète la dernière opération. Inverser les images passe de <code>Ctrl+R</code> à <code>Ctrl+Maj+R</code>. <strong>Version 0.2.32 :</strong> trois <a href="#thèmes">thèmes</a> pour l'interface, Dark, Light et Darker, dans les préférences. <strong>Version 0.2.33 :</strong> dans une pie, <strong>Camera view</strong> montre ou cache ce qui est autour du cadre de la caméra ; avant, elle semblait ne rien faire. <strong>Light table</strong> peut entrer dans une pie.</td></tr>
+<tr><td><strong>27 déc.</strong></td><td><strong>Version 0.2.34 :</strong> le <a href="#le-panneau-curve">panneau Curve</a> montre la valeur de chaque courbe sélectionnée, et règle aussi les clés sélectionnées dans la timeline. <strong>Version 0.2.37 :</strong> outil Selection : point d'ancrage à placer, miroir horizontal et vertical, place, taille et angle en nombres. Le cadre d'une sélection de pixels se resserre sur ce qui est dessiné.</td></tr>
+<tr><td><strong>27 déc.</strong></td><td><strong>Version 0.2.35 :</strong> <a href="#loutil-animate">nombres tapés</a> après <code>G</code>, <code>R</code> ou <code>S</code>, négatifs compris. Scale X et Scale Y séparés dans Tool Properties, et visibles toutes les deux dans le <a href="#le-graph-editor">Graph Editor</a> quand elles se superposent. <strong>Version 0.2.36 :</strong> l'onion skin reste juste sous son calque quand la scène a un mode de fusion, une opacité ou un effet ; avant, il passait alors sous tous les calques. <strong>Version 0.2.38 :</strong> <a href="#le-merge">compositeur plus simple</a>. Le mode de fusion est sur le node de chaque calque, et un seul Merge les réunit. Le calque sélectionné choisit son node, et l'aperçu se zoome. <a href="#ce-que-montre-le-viewport">Le viewport</a> ne montre plus les modes de fusion quand les effets sont masqués, seulement les masques. <strong>Version 0.2.39 :</strong> <code>Ctrl</code> + clic milieu et glisser <a href="#6-timeline-et-xsheet">zoome dans la Timeline</a>, autour du pointeur. <strong>Version 0.2.40 :</strong> <a href="#les-groupes">groupes plus simples dans le compositeur</a>. Un groupe est un node qui se déplie sur place, le Merge est dans l'ordre de la timeline et les deux se suivent, et les modes de fusion d'un groupe agissent sur ce qui est dessous. <strong>Version 0.2.41 :</strong> dans le <a href="#le-merge">compositeur</a>, boutons pour ranger les nodes et pour la grille, groupes qui se déplient avec une animation dans un cadre plus aéré et plus neutre, points qui suivent le zoom, rectangle de sélection au-dessus des nodes. La <a href="#light-table">light table</a> s'efface quand les effets sont affichés. Smooth <a href="#pinceau-et-gomme">refait</a> pour le pinceau et la gomme : il ne se sentait presque pas, sauf sur les traits très lents. Un double-clic sur une <a href="#les-boucles">boucle</a> ouvre sa fenêtre, et les images de la timeline ne descendent plus sous 12 points de large. <strong>Version 0.2.42 :</strong> Smooth se règle de nouveau sur les calques Toon Raster, où celui de la brush s'imposait, et la fin du tracé ne fait plus de courbe étrange. Dans le compositeur, un <a href="#les-groupes">groupe fermé</a> montre les liens qui en sortent, son cadre se redimensionne par les coins, il se déplie plus vite et sans changer le zoom, et le bouton de la grille a sa propre barre. <strong>Version 0.2.43 :</strong> <a href="#6-timeline-et-xsheet">Xsheet mieux rangée</a>. En-têtes des calques en trois lignes, outils en colonne à gauche, moins d'espace au-dessus des premières images. <strong>Version 0.2.44 :</strong> dans la Xsheet, bouton de nouveau calque plus grand et séparé des outils, colonne plus large, coins arrondis. <strong>Version 0.2.45 :</strong> les liens qui sortent d'un <a href="#les-groupes">groupe</a> du compositeur suivent son animation. <strong>Version 0.2.46 :</strong> dans la Xsheet, le bouton de nouveau calque est un grand rectangle, et son bord haut n'est plus coupé.</td></tr>
+</tbody>
+</table></div>
+
+<h3 id="les-choix-à-retenir">Les choix à retenir</h3>
+<ul>
+<li><strong>Interface :</strong> gris neutre, sans ombres, panneaux opaques.</li>
+<li><strong>Boucles :</strong> toujours non destructives, jusqu'à « Apply Loop ».</li>
+<li><strong>Parentage :</strong> relatif, les enfants gardent leurs clés, l'opacité n'est pas transmise.</li>
+<li><strong>Lissage :</strong> désactivé par défaut partout, y compris à l'import.</li>
+<li><strong>Effets :</strong> shaders écrits pour AniNim ; le processeur reste la référence et le secours.</li>
+<li><strong>Outils de compilation :</strong> rien n'est téléchargé sans accord.</li>
+</ul>
+</main>
+<script>
+// Each h2 or h3 with what follows it is a part: the search keeps the parts that hold every word.
+const main = document.querySelector('main'), find = document.getElementById('find'), count = document.getElementById('count');
+const links = [...document.querySelectorAll('#toc a[href^="#"]')], parts = [];
+for (const e of main.children) {
+  if (/^H[123]$/.test(e.tagName) || !parts.length) parts.push({ head: e, all: [], chapter: e.tagName === 'H3' ? parts.findLast(p => p.head.tagName === 'H2') : null });
+  parts.at(-1).all.push(e);
+}
+const plain = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+for (const p of parts) p.text = plain(p.all.map(e => e.textContent).join(' '));
+find.addEventListener('input', () => {
+  const words = plain(find.value).split(/\s+/).filter(Boolean);
+  const hits = new Set(parts.filter(p => words.every(w => p.text.includes(w))));
+  const n = hits.size, chapters = new Set([...hits].map(p => p.chapter));
+  for (const p of parts) {
+    const on = !words.length || hits.has(p);
+    // The title of a chapter stays above the parts found in it.
+    for (const e of p.all) e.hidden = !(on || e === p.head && chapters.has(p));
+    const l = links.find(l => l.getAttribute('href') === '#' + p.head.id);
+    if (l) l.hidden = !(on || chapters.has(p));
+  }
+  count.textContent = !words.length ? '' : n ? n + (n > 1 ? ' sections trouvées' : ' section trouvée') : 'Aucun résultat';
+});
+find.addEventListener('keydown', e => { if (e.key === 'Escape') { find.value = ''; find.dispatchEvent(new Event('input')); } });
+const theme = document.getElementById('theme'), root = document.documentElement;
+const named = () => { theme.title = root.dataset.theme === 'light' ? 'Mode sombre' : 'Mode clair'; theme.setAttribute('aria-label', theme.title); };
+theme.addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'; try { localStorage.setItem('aninim-doc-theme', root.dataset.theme); } catch {} named(); });
+named();
+// The part being read is marked in the table of contents.
+const follow = () => {
+  let now = null;
+  for (const l of links) { const h = document.getElementById(l.getAttribute('href').slice(1)); if (h && !h.hidden && h.getBoundingClientRect().top < 120) now = l; }
+  for (const l of links) l.classList.toggle('here', l === now);
+  if (now && !find.value) { const box = document.getElementById('toc'), r = now.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 2; }
+};
+addEventListener('scroll', follow, { passive: true });
+follow();
+</script>
+</body>
+</html>

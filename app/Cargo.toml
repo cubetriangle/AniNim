@@ -1,0 +1,59 @@
+[package]
+name = "aninim"
+# One more for every change delivered: the splash screen shows it.
+version = "0.2.61"
+edition = "2021"
+description = "AniNim: 2D animation"
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+# The executable is AniNim.exe.
+[[bin]]
+name = "AniNim"
+path = "src/main.rs"
+
+# build.rs draws the logo into the executable's icon.
+[build-dependencies]
+tiny-skia = "0.11"
+resvg = { version = "0.44", default-features = false }
+
+[dependencies]
+# wgpu is the renderer; glow is only used when no wgpu adapter can be created.
+eframe = { version = "0.29", default-features = false, features = ["wgpu", "glow", "default_fonts"] }
+tiny-skia = "0.11"
+# Checks the shaders of addons; the version wgpu uses.
+naga = { version = "22.1", features = ["wgsl-in"] }
+resvg = { version = "0.44", default-features = false }
+ttf-parser = "0.25"
+image = { version = "0.25", default-features = false, features = ["png", "gif"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+plist = "1"
+rfd = "0.15"
+rayon = "1"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+base64 = "0.22"
+flate2 = "1"
+
+# Sound output (winmm), the loading screen, and the scene file association (registry, shell).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Time", "Win32_System_Registry", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Controls"] }
+# The window handle the Wintab tablet context is opened on.
+raw-window-handle = "0.6"
+
+# One optimisation unit across crates: a faster, smaller executable; debug information is left out.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+# Brushes and effects are per-pixel code: unoptimised builds are unusable.
+[profile.dev]
+opt-level = 2
+debug = 1
+
+# egui-wgpu 0.29.1 with two changes, marked "AniNim:" in src/winit.rs: textures are freed after the
+# frame that uses them is submitted, not before (it crashed the app), and the size of the last
+# picture on screen can be asked for (the loading screen waits for a whole one).
+[patch.crates-io]
+egui-wgpu = { path = "vendor/egui-wgpu" }

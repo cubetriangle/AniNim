@@ -1,0 +1,21 @@
+# Build output
+target/
+dist/
+
+# Settings of one computer
+.cargo/
+rust-toolchain.toml
+
+# Scenes and working files
+*.anm
+*.af
+*.log
+__pycache__/
+
+# Windows and macOS
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# An empty repository created here by mistake
+/AniNim/

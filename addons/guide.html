@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Créer un addon pour AniNim</title>
+<style>
+@font-face { font-family: Inter; src: url("../app/assets/fonts/Inter.ttf"); font-weight: 100 900; }
+:root { color-scheme: dark; --bg: #1b1b1b; --panel: #282828; --card: #313131; --line: #464646; --row: #383838; --text: #e6e6e6; --soft: #c4c4c4; --dim: #a0a0a0; --strong: #fff; --under: #8a8a8a; --here: #6a6a6a; }
+:root[data-theme="light"] { color-scheme: light; --bg: #f6f6f6; --panel: #fff; --card: #ebebeb; --line: #cfcfcf; --row: #e4e4e4; --text: #1f1f1f; --soft: #3d3d3d; --dim: #666; --strong: #000; --under: #9a9a9a; --here: #5f5f5f; }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 20px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 Inter, "Segoe UI", system-ui, sans-serif; }
+nav { position: fixed; inset: 12px auto 12px 12px; width: 284px; display: flex; flex-direction: column; background: var(--panel); border-radius: 16px; padding: 14px; }
+nav input { font: inherit; font-size: 13.5px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; width: 100%; }
+nav input:focus, a:focus-visible { outline: 2px solid #9a9a9a; outline-offset: 1px; }
+.top { display: flex; gap: 8px; }
+.top input { flex: 1; min-width: 0; }
+#theme { flex: none; width: 36px; display: grid; place-items: center; padding: 0; color: var(--soft); background: var(--card); border: 0; border-radius: 10px; cursor: pointer; }
+#theme:hover { color: var(--strong); }
+#theme:focus-visible { outline: 2px solid #9a9a9a; outline-offset: 1px; }
+#theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root:not([data-theme="light"]) #theme .moon, :root[data-theme="light"] #theme .sun { display: none; }
+#count { font-size: 12px; color: var(--dim); min-height: 20px; margin: 4px 4px 0; }
+#toc { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#toc p { margin: 14px 8px 4px; font-size: 12px; color: var(--dim); }
+#toc a { display: block; padding: 4px 9px; border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 13.5px; line-height: 1.4; }
+#toc a.l3 { padding-left: 23px; font-size: 12.5px; color: var(--dim); }
+#toc a:hover { background: var(--card); color: var(--strong); }
+#toc a.here { background: var(--here); color: #fff; }
+main { margin-left: 308px; padding: 26px 44px 120px; max-width: 1080px; }
+main > p, main > ul, main > ol { max-width: 76ch; }
+h1 { font-size: 30px; line-height: 1.25; margin: 20px 0 12px; }
+h1:not(:first-of-type) { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--line); }
+h2 { font-size: 22px; line-height: 1.3; margin: 52px 0 10px; }
+h3 { font-size: 16.5px; margin: 30px 0 6px; }
+p { margin: 10px 0; }
+ul, ol { padding-left: 24px; margin: 10px 0; }
+li { margin: 5px 0; }
+a { color: var(--strong); text-decoration-color: var(--under); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--strong); }
+code { font: 0.88em/1.5 "Cascadia Mono", Consolas, monospace; background: var(--card); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+pre { background: var(--panel); border-radius: 12px; padding: 14px 16px; overflow-x: auto; margin: 14px 0; }
+pre code { background: none; padding: 0; font-size: 13px; line-height: 1.6; overflow-wrap: normal; }
+.table { overflow-x: auto; margin: 14px 0; background: var(--panel); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.55; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; }
+th { color: var(--dim); font-weight: 500; font-size: 13px; }
+tbody tr { border-top: 1px solid var(--row); }
+td:first-child { min-width: 130px; }
+figure { margin: 18px 0 22px; }
+figure a { display: inline-block; max-width: 100%; }
+figure img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
+figcaption { margin-top: 7px; font-size: 13px; line-height: 1.5; color: var(--dim); max-width: 76ch; }
+mark { background: #ffa83c; color: #1b1b1b; border-radius: 3px; }
+[hidden] { display: none !important; }
+@media (max-width: 860px) { nav { position: static; width: auto; margin: 12px; max-height: 45vh; } main { margin: 0; padding: 8px 18px 80px; } }
+@media print { nav { display: none; } main { margin: 0; } :root, :root[data-theme] { --bg: #fff; --row: #ccc; --strong: #000; --panel: #f4f4f4; --card: #eee; --text: #111; --soft: #222; --dim: #555; --line: #ccc; } a { color: #111; } }
+</style>
+<script>
+// Before anything is drawn: the choice made last, or what the computer uses.
+try { document.documentElement.dataset.theme = localStorage.getItem('aninim-doc-theme'); } catch {}
+if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+</script>
+</head>
+<body>
+<nav aria-label="Sommaire">
+<div class="top">
+<input id="find" type="search" placeholder="Rechercher" aria-label="Rechercher dans la page">
+<button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></g></svg></button>
+</div>
+<div id="count" role="status"></div>
+<div id="toc">
+<a href="../DOCUMENTATION.html">Documentation d’AniNim</a>
+<a class="l2" href="#commencer-en-deux-minutes">Commencer en deux minutes</a>
+<a class="l2" href="#python-ou-lua">Python ou Lua</a>
+<a class="l2" href="#laddon-fourni">L'addon fourni</a>
+<a class="l2" href="#où-aninim-cherche-les-addons">Où AniNim cherche les addons</a>
+<a class="l2" href="#addonpy">addon.py</a>
+<a class="l2" href="#addonlua">addon.lua</a>
+<a class="l2" href="#les-champs">Les champs</a>
+<a class="l3" href="#paramètres">Paramètres</a>
+<a class="l3" href="#champs-propres-aux-effets">Champs propres aux effets</a>
+<a class="l2" href="#ajouter-un-menu-circulaire">Ajouter une pie</a>
+<a class="l2" href="#écrire-un-effet">Écrire un effet</a>
+<a class="l2" href="#écrire-une-commande">Écrire une commande</a>
+<a class="l3" href="#en-python">En Python</a>
+<a class="l3" href="#en-lua">En Lua</a>
+<a class="l3" href="#les-fonctions">Les fonctions</a>
+<a class="l2" href="#ce-quun-addon-ne-peut-pas-faire">Ce qu'un addon ne peut pas faire</a>
+</div>
+</nav>
+<main>
+
+<h1 id="créer-un-addon-pour-aninim">Créer un addon pour AniNim</h1>
+<p>Un addon est un dossier qui contient un fichier <code>addon.py</code> (Python) ou <code>addon.lua</code> (Lua). Il peut ajouter :</p>
+<ul>
+<li>des <strong>effets</strong> au compositeur, écrits en WGSL et calculés sur la carte graphique ;</li>
+<li>des <strong>commandes</strong> au menu <strong>Addons</strong>, écrites en Python ou en Lua, pour animer ou réorganiser une scène ;</li>
+<li>des <strong>pies</strong>, des menus circulaires qui s'ouvrent autour du curseur avec une touche.</li>
+</ul>
+<p>Un éditeur de texte suffit, il n'y a rien à compiler. Les effets restent en WGSL dans les deux cas : c'est le langage de la carte graphique.</p>
+
+<h2 id="commencer-en-deux-minutes">Commencer en deux minutes</h2>
+<ol>
+<li>Dans AniNim, ouvre <strong>Addons &gt; Manage addons…</strong>, puis clique sur <strong>New addon…</strong>, donne un nom et choisis <strong>In Python</strong> ou <strong>In Lua</strong>.</li>
+<li>Le dossier s'ouvre avec un effet (<code>effect.wgsl</code>) et une commande (dans <code>addon.py</code> ou <code>addon.lua</code>) qui fonctionnent déjà.</li>
+<li>Modifie un fichier et enregistre. AniNim le relit chaque seconde tant que la page des addons est affichée, ou quand tu reviens sur sa fenêtre.</li>
+<li>Une erreur s'affiche en rouge sur cette page, avec le fichier et la ligne. Une erreur dans une fonction Python ne se voit qu'au lancement de la commande. Le reste de l'addon continue de fonctionner.</li>
+</ol>
+<p>L'effet se trouve dans le compositeur (<code>Maj+A</code>, famille <strong>Addons</strong>) et dans le bouton <strong>+</strong> d'un calque de la timeline. La commande se trouve dans le menu <strong>Addons</strong>.</p>
+<figure><a href="../doc-images/commande.png"><img src="../doc-images/commande.png" width="344" height="302" alt="La fenêtre d'une commande avec trois réglages" loading="lazy"></a><figcaption>La commande du modèle. La fenêtre est créée par AniNim à partir des <code>params</code> : tu n'as pas d'interface à écrire.</figcaption></figure>
+
+<h2 id="python-ou-lua">Python ou Lua</h2>
+<div class="table"><table>
+<thead><tr><th></th><th>Python</th><th>Lua</th></tr></thead>
+<tbody>
+<tr><td>À installer</td><td>Python 3.8 ou plus récent, chez toi et chez les personnes qui utilisent l'addon</td><td>Rien</td></tr>
+<tr><td>Possibilités</td><td>Tout Python : fichiers, Internet, bibliothèques installées (NumPy…), autres fichiers <code>.py</code> de l'addon</td><td>La scène et le calcul seulement</td></tr>
+<tr><td>Sécurité</td><td>Aucune isolation : AniNim demande l'accord de la personne avant la première commande</td><td>Isolé : ni fichiers, ni Internet, ni programmes</td></tr>
+<tr><td>Durée maximale</td><td>10 secondes, démarrage compris</td><td>5 secondes</td></tr>
+</tbody>
+</table></div>
+<p>Les fonctions de la scène sont les mêmes. Choisis <strong>Lua</strong> pour un addon à partager largement, <strong>Python</strong> si tu le connais mieux ou si tu as besoin de ses bibliothèques.</p>
+<p>Un addon qui n'a que des effets et des menus n'exécute aucun Python : AniNim lit sa description sans lancer le fichier.</p>
+
+<h2 id="laddon-fourni">L'addon fourni</h2>
+<p><a href="pie-menu/addon.py">pie-menu/addon.py</a> : trois pies, outils (<code>Q</code>), affichage et lecture (<code>W</code>), dessins et calques (<code>Maj+Q</code>). C'est aussi un exemple à copier.</p>
+
+<h2 id="où-aninim-cherche-les-addons">Où AniNim cherche les addons</h2>
+<ol>
+<li><code>%APPDATA%\AniNim\addons</code> : les tiens et ceux que tu installes ;</li>
+<li><code>addons</code>, à côté de <code>AniNim.exe</code> ;</li>
+<li><code>addons</code>, à côté du dossier qui contient <code>AniNim.exe</code> (c'est le cas de celui-ci).</li>
+</ol>
+<p>Si deux addons ont le même <code>id</code>, le premier trouvé dans cet ordre est utilisé.</p>
+<p><strong>Partager un addon :</strong> compresse son dossier en <code>.zip</code>. La personne le dépose sur la fenêtre d'AniNim ou utilise <strong>Install…</strong>. Seuls les fichiers placés à côté de <code>addon.py</code> ou <code>addon.lua</code> sont repris, pas les sous-dossiers. Si une version est déjà installée, elle est mise de côté dans <code>%APPDATA%\AniNim\addons-old</code>.</p>
+
+<h2 id="addonpy">addon.py</h2>
+<p>Le dictionnaire <code>addon</code> décrit l'addon, les fonctions qui suivent sont ses commandes.</p>
+<pre><code class="python">import aninim
+
+addon = {
+    "id": "mon-addon",
+    "name": "Mon addon",
+    "version": "1.0",
+    "author": "Moi",
+    "description": "Ce qu'il fait, en une phrase.",
+    "effects": [
+        {
+            "id": "assombrir",
+            "name": "Assombrir",
+            "file": "assombrir.wgsl",
+            "hint": "Le texte affiché au survol.",
+            "reach": {},
+            "params": [
+                {"id": "amount", "name": "Amount", "default": 0.5, "min": 0, "max": 1},
+            ],
+        },
+    ],
+    "commands": [
+        {
+            "id": "apparaitre",
+            "name": "Apparaître",
+            "run": "apparaitre",
+            "params": [
+                {"id": "frames", "name": "Frames", "default": 12, "min": 1, "max": 100, "whole": True},
+            ],
+        },
+    ],
+}
+
+
+# Fait apparaître chaque calque choisi, l'un après l'autre
+def apparaitre(param):
+    start = aninim.frame()
+    for layer in aninim.selected():
+        aninim.key(layer, "Opacity", start, 0, "linear")
+        aninim.key(layer, "Opacity", start + param.frames, 100)
+        start += param.frames
+    print("Fini :", len(aninim.selected()), "calque(s)")
+</code></pre>
+<p>AniNim lit <code>addon</code> <strong>sans lancer le fichier</strong> : il ne peut contenir que des textes, des nombres, <code>True</code>, <code>False</code>, <code>None</code>, des listes et des dictionnaires. Ni calcul, ni variable.</p>
+
+<h2 id="addonlua">addon.lua</h2>
+<p>Le même addon en Lua :</p>
+<pre><code class="lua">addon = {
+    id = "mon-addon",
+    name = "Mon addon",
+    version = "1.0",
+    author = "Moi",
+    description = "Ce qu'il fait, en une phrase.",
+    effects = {
+        {
+            id = "assombrir",
+            name = "Assombrir",
+            file = "assombrir.wgsl",
+            hint = "Le texte affiché au survol.",
+            reach = {},
+            params = {
+                { id = "amount", name = "Amount", default = 0.5, min = 0, max = 1 },
+            },
+        },
+    },
+    commands = {
+        {
+            id = "apparaitre",
+            name = "Apparaître",
+            run = "apparaitre",
+            params = {
+                { id = "frames", name = "Frames", default = 12, min = 1, max = 100, whole = true },
+            },
+        },
+    },
+}
+
+-- Fait apparaître chaque calque choisi, l'un après l'autre
+function apparaitre(param)
+    local start = aninim.frame()
+    for _, layer in ipairs(aninim.selected()) do
+        aninim.key(layer, "Opacity", start, 0, "linear")
+        aninim.key(layer, "Opacity", start + param.frames, 100)
+        start = start + param.frames
+    end
+    print("Fini : " .. #aninim.selected() .. " calque(s)")
+end
+</code></pre>
+
+<h2 id="les-champs">Les champs</h2>
+<ul>
+<li><strong><code>id</code></strong> de l'addon, d'un effet, d'une commande ou d'un menu : minuscules sans accent, chiffres, <code>-</code> et <code>_</code>. <strong>Ne le change plus après publication :</strong> les scènes retrouvent un effet par <code>id de l'addon/id de l'effet</code>.</li>
+<li><strong><code>file</code></strong> : le fichier WGSL de l'effet, placé à côté de <code>addon.py</code> ou <code>addon.lua</code>, de 1 Mo au plus.</li>
+<li><strong><code>run</code></strong> (facultatif) : la fonction de la commande. Sans ce champ, c'est l'<code>id</code>, avec <code>_</code> à la place de <code>-</code>.</li>
+<li><strong><code>api</code></strong> (facultatif) : la version de ce format, <code>1</code> aujourd'hui.</li>
+<li>Un champ inconnu est signalé comme une erreur, pour repérer les fautes de frappe.</li>
+</ul>
+
+<h3 id="paramètres">Paramètres</h3>
+<p>16 au plus par effet ou commande. Les exemples sont en Python ; en Lua, écris <code>true</code> et <code>{ radius = 2 }</code>.</p>
+<div class="table"><table>
+<thead><tr><th>Champ</th><th>Rôle</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>Nom dans le code : <code>param.id</code>. Minuscules, chiffres et <code>_</code>, en commençant par une lettre</td></tr>
+<tr><td><code>name</code></td><td>Nom affiché (l'<code>id</code> par défaut). Dans un effet, c'est lui qui relie une scène au paramètre : évite de le changer</td></tr>
+<tr><td><code>default</code>, <code>min</code>, <code>max</code></td><td>Valeur de départ et bornes (0, 0 et 100 par défaut)</td></tr>
+<tr><td><code>hint</code></td><td>Texte au survol, pour les commandes</td></tr>
+<tr><td><code>whole</code></td><td><code>True</code> : nombres entiers seulement, pour les commandes</td></tr>
+<tr><td><code>check</code></td><td><code>True</code> : une case à cocher, pour les commandes</td></tr>
+</tbody>
+</table></div>
+<p>Les paramètres d'un effet s'animent avec des clés, comme ceux des autres nodes.</p>
+
+<h3 id="champs-propres-aux-effets">Champs propres aux effets</h3>
+<div class="table"><table>
+<thead><tr><th>Champ</th><th>Rôle</th></tr></thead>
+<tbody>
+<tr><td><code>reach</code></td><td>De combien de pixels l'effet déborde du dessin. <code>{"radius": 2}</code> signifie « 2 fois le paramètre radius » ; plusieurs paramètres s'additionnent. <code>{}</code> : il ne déborde pas. Sans ce champ, toute l'image est calculée, ce qui est plus lent mais toujours juste</td></tr>
+<tr><td><code>animated</code></td><td><code>True</code> si l'effet lit <code>scene.frame</code>. Sans lui, l'image calculée est réutilisée d'une image à l'autre</td></tr>
+<tr><td><code>passes</code></td><td>Nombre de passages, de 1 à 8 (1 par défaut)</td></tr>
+<tr><td><code>generator</code></td><td><code>True</code> si l'effet crée une image au lieu d'en modifier une. Il n'a alors pas d'entrée</td></tr>
+</tbody>
+</table></div>
+<p>Si <code>reach</code> est trop petit, l'effet est coupé net autour du dessin.</p>
+
+<h2 id="ajouter-un-menu-circulaire">Ajouter une pie</h2>
+<figure><a href="../doc-images/menu-circulaire.png"><img src="../doc-images/menu-circulaire.png" width="470" height="295" alt="Une pie ouverte sur le viewport" loading="lazy"></a><figcaption>Huit commandes autour du curseur. AniNim dessine la pie : l'addon ne donne que la liste.</figcaption></figure>
+<p>Aucun code : la pie se décrit dans <code>addon</code>, à côté de <code>effects</code> et <code>commands</code>.</p>
+<figure><a href="../doc-images/editer-menus.png"><img src="../doc-images/editer-menus.png" width="976" height="512" alt="La fenêtre Pies" loading="lazy"></a><figcaption>Chacun peut ensuite modifier ta pie dans cette fenêtre.</figcaption></figure>
+<pre><code class="python">"menus": [
+  {
+    "id": "encrage",
+    "name": "Encrage",
+    "key": "Shift + W",
+    "hint": "Le texte affiché au survol, dans la fenêtre Pies.",
+    "items": ["ToolBrush", "ToolFill", "brush:HB Pencil", "mon-addon/apparaitre", "", "Undo"]
+  }
+]
+</code></pre>
+<ul>
+<li><strong><code>items</code></strong> : de 1 à 8 commandes. La première est en haut, les autres suivent dans le sens des aiguilles d'une montre.</li>
+<li><strong><code>key</code></strong> (facultatif) : <code>"Q"</code>, <code>"Shift + Q"</code>, <code>"Ctrl + Alt + F5"</code>… Si un raccourci d'AniNim utilise déjà cette touche, il passe avant la pie.</li>
+<li>Chaque personne peut ensuite changer la touche, les commandes et l'apparence dans <strong>Addons &gt; Customize pies…</strong>, sans toucher au fichier.</li>
+</ul>
+<div class="table"><table>
+<thead><tr><th>Élément de <code>items</code></th><th>Ce qu'il fait</th></tr></thead>
+<tbody>
+<tr><td><code>"brush:HB Pencil"</code></td><td>Prend ce pinceau</td></tr>
+<tr><td><code>"addon/commande"</code></td><td>Lance la commande d'un addon</td></tr>
+<tr><td><code>""</code></td><td>Laisse la place vide</td></tr>
+<tr><td>Un nom du tableau suivant</td><td>Lance la commande d'AniNim</td></tr>
+</tbody>
+</table></div>
+<div class="table"><table>
+<thead><tr><th>Groupe</th><th>Noms</th></tr></thead>
+<tbody>
+<tr><td>Outils</td><td><code>ToolAnimate</code> <code>ToolSelect</code> <code>ToolBrush</code> <code>ToolGeometric</code> <code>ToolType</code> <code>ToolFill</code> <code>ToolPaintBrush</code> <code>ToolEraser</code> <code>ToolTape</code> <code>ToolFinger</code> <code>ToolStylePicker</code> <code>ToolRgbPicker</code> <code>ToolControlPoint</code> <code>ToolPinch</code> <code>ToolPump</code> <code>ToolMagnet</code> <code>ToolBender</code> <code>ToolIron</code> <code>ToolCutter</code> <code>ToolSkeleton</code> <code>ToolHook</code> <code>ToolTracker</code> <code>ToolRuler</code> <code>ToolOutOfPeg</code> <code>ToolHand</code> <code>ToolRotate</code> <code>ToolZoom</code> <code>BrushBigger</code> <code>BrushSmaller</code></td></tr>
+<tr><td>Affichage</td><td><code>Fit</code> <code>ResetRotation</code> <code>CameraView</code> <code>FollowCamera</code> <code>Onion</code> <code>LightTable</code> <code>PegsBack</code> <code>PegsAlign</code> <code>PegsShow</code> <code>Effects</code> <code>Grid</code> <code>Flip</code> <code>ModeDraw</code> <code>ModeXsheet</code> <code>ModeAnimate</code> <code>ModeCompose</code></td></tr>
+<tr><td>Lecture</td><td><code>Play</code> <code>NextFrame</code> <code>PrevFrame</code> <code>NextKey</code> <code>PrevKey</code> <code>FirstFrame</code> <code>LastFrame</code></td></tr>
+<tr><td>Calques et dessins</td><td><code>NewLayer</code> <code>NewVectorLayer</code> <code>NewRasterLayer</code> <code>NewToonzLayer</code> <code>NewGroup</code> <code>GroupLayers</code> <code>DuplicateLayers</code> <code>Parent</code> <code>Unparent</code> <code>LayerUp</code> <code>LayerDown</code> <code>NewDrawing</code> <code>Duplicate</code> <code>RepeatFrames</code> <code>SelectFrames</code> <code>Delete</code> <code>Reverse</code> <code>Loop</code></td></tr>
+<tr><td>Fichier et édition</td><td><code>Undo</code> <code>Redo</code> <code>Repeat</code> <code>New</code> <code>Open</code> <code>Save</code> <code>SaveAs</code> <code>Export</code> <code>Preferences</code></td></tr>
+</tbody>
+</table></div>
+
+<h2 id="écrire-un-effet">Écrire un effet</h2>
+<figure><a href="../doc-images/effet.png"><img src="../doc-images/effet.png" width="980" height="300" alt="Un cube avant et après l'effet" loading="lazy"></a><figcaption>À gauche le dessin, à droite avec <strong>Stripes</strong>, l'effet du modèle.</figcaption></figure>
+<p>Le fichier contient une fonction <code>effect</code>, appelée pour chaque pixel :</p>
+<pre><code class="wgsl">fn effect(pos: vec2&lt;f32&gt;) -&gt; vec4&lt;f32&gt; {
+    let c = image(pos);
+    return vec4&lt;f32&gt;(c.rgb * (1.0 - param.amount), c.a);
+}
+</code></pre>
+<ul>
+<li><code>pos</code> est la position <strong>dans la scène</strong>, en pixels, avec (0, 0) en haut à gauche du cadre de la caméra. L'effet donne ainsi le même résultat quels que soient le zoom et la définition.</li>
+<li>La couleur rendue va de 0 à 1 et est <strong>prémultipliée</strong> : rouge, vert et bleu sont déjà multipliés par l'alpha.</li>
+</ul>
+<div class="table"><table>
+<thead><tr><th>Disponible</th><th>Rôle</th></tr></thead>
+<tbody>
+<tr><td><code>image(pos)</code></td><td>Couleur du dessin à cet endroit (résultat du passage précédent s'il y en a plusieurs)</td></tr>
+<tr><td><code>original(pos)</code></td><td>Couleur avant le premier passage</td></tr>
+<tr><td><code>param.…</code></td><td>Tes paramètres</td></tr>
+<tr><td><code>scene.frame</code></td><td>Image en cours, à partir de 1</td></tr>
+<tr><td><code>scene.size</code></td><td>Taille du cadre de la caméra</td></tr>
+<tr><td><code>scene.pixel</code></td><td>Taille d'un pixel de l'image calculée, utile pour adoucir un bord</td></tr>
+<tr><td><code>scene.pass_index</code>, <code>scene.passes</code></td><td>Passage en cours, à partir de 0, et nombre de passages</td></tr>
+<tr><td><code>straight(c)</code>, <code>premultiply(c)</code></td><td>Passer d'une couleur prémultipliée à une couleur normale, et l'inverse</td></tr>
+<tr><td><code>luma(rgb)</code></td><td>Luminosité, de 0 à 1</td></tr>
+<tr><td><code>rotate(v, degrees)</code></td><td>Tourner un vecteur</td></tr>
+<tr><td><code>hash(p)</code>, <code>noise(p)</code></td><td>Hasard fixe et bruit doux, de 0 à 1</td></tr>
+</tbody>
+</table></div>
+<p>S'y ajoutent toutes les <a href="https://www.w3.org/TR/WGSL/#builtin-functions">fonctions de WGSL</a> : <code>mix</code>, <code>smoothstep</code>, <code>distance</code>, etc.</p>
+<p><strong>À savoir :</strong></p>
+<ul>
+<li>Le fichier ne contient que des fonctions et des constantes : ni <code>@compute</code>, ni <code>@group</code>/<code>@binding</code>.</li>
+<li>Les noms du tableau, et ceux qui commencent par <code>aninim_</code>, sont déjà pris.</li>
+<li><strong>Évite les boucles sans fin ou très longues.</strong> Elles bloquent la carte graphique et peuvent fermer AniNim.</li>
+<li>Sans carte graphique utilisable, l'effet laisse l'image telle quelle.</li>
+</ul>
+
+<h2 id="écrire-une-commande">Écrire une commande</h2>
+<p>Une commande est une fonction du fichier. Elle reçoit ses paramètres dans <code>param</code> et parle à la scène avec <code>aninim</code>.</p>
+<figure><a href="../doc-images/menu-addons.png"><img src="../doc-images/menu-addons.png" width="460" height="224" alt="Le menu Addons ouvert" loading="lazy"></a><figcaption>Les commandes apparaissent dans le menu Addons, sous le nom de leur addon.</figcaption></figure>
+<ul>
+<li>Elle travaille sur une copie de la scène. Si elle échoue, rien ne change ; si elle réussit, un seul <code>Ctrl+Z</code> l'annule.</li>
+<li>Le fichier est relancé à chaque commande : une variable ne garde pas sa valeur d'une fois à l'autre.</li>
+<li>AniNim attend la fin de la commande, sa fenêtre est figée pendant ce temps.</li>
+</ul>
+
+<h3 id="en-python">En Python</h3>
+<figure><a href="../doc-images/python.png"><img src="../doc-images/python.png" width="344" height="355" alt="La demande d'accord avant une commande en Python" loading="lazy"></a><figcaption>Ce que voit la personne au premier lancement. Les addons que tu crées avec New addon… sont déjà autorisés chez toi.</figcaption></figure>
+<ul>
+<li>Commence le fichier par <code>import aninim</code>.</li>
+<li>Les autres fichiers <code>.py</code> placés dans le dossier de l'addon s'importent normalement.</li>
+<li>Une erreur de la scène (calque verrouillé, canal inconnu…) lève <code>aninim.Error</code>.</li>
+<li><code>aninim.Layer</code> et <code>aninim.Effect</code> sont les types des calques et des effets.</li>
+<li>Pas de <code>input()</code> ni de fenêtre à toi : demande les valeurs avec <code>params</code>.</li>
+<li>Chaque appel à <code>aninim</code> est un aller-retour avec l'application. Pour des milliers de valeurs, calcule d'abord, puis pose les clés.</li>
+</ul>
+
+<h3 id="en-lua">En Lua</h3>
+<p>AniNim contient son propre interpréteur. Il suit la syntaxe de Lua 5.4, avec ces différences :</p>
+<ul>
+<li><strong>Disponibles :</strong> <code>string</code>, <code>table</code>, <code>math</code>, <code>pairs</code>, <code>ipairs</code>, <code>next</code>, <code>select</code>, <code>type</code>, <code>tostring</code>, <code>tonumber</code>, <code>pcall</code>, <code>error</code>, <code>assert</code>, <code>setmetatable</code> (pour <code>__index</code> seulement).</li>
+<li><strong>Absents :</strong> <code>io</code>, <code>os</code>, <code>require</code>, <code>load</code>, <code>debug</code>, les coroutines, <code>goto</code>, les opérateurs de bits, <code>%b</code> et <code>%f</code> dans les motifs.</li>
+<li>Tous les nombres sont décimaux : <code>10 / 2</code> s'affiche <code>5</code>.</li>
+<li>Les textes se comptent en lettres et non en octets : <code>#"été"</code> vaut 3.</li>
+<li><code>math.random</code> donne la même suite à chaque lancement ; <code>math.randomseed(n)</code> en choisit une autre.</li>
+</ul>
+
+<h3 id="les-fonctions">Les fonctions</h3>
+<p>Écris <code>aninim.</code> devant chacune : <code>aninim.frame()</code>. Les images et les dessins sont numérotés à partir de 1, comme à l'écran. Les listes, elles, suivent le langage : le premier élément est <code>l[0]</code> en Python et <code>l[1]</code> en Lua. « Rien » est <code>None</code> en Python et <code>nil</code> en Lua.</p>
+<p><strong>Scène</strong></p>
+<div class="table"><table>
+<thead><tr><th>Fonction</th><th>Résultat</th></tr></thead>
+<tbody>
+<tr><td><code>frame()</code></td><td>Image en cours</td></tr>
+<tr><td><code>first()</code>, <code>last()</code></td><td>Début et fin de la lecture</td></tr>
+<tr><td><code>fps()</code>, <code>width()</code>, <code>height()</code>, <code>center()</code></td><td>Cadence, taille et centre <code>[x, y]</code> de la scène</td></tr>
+</tbody>
+</table></div>
+<p><strong>Calques</strong></p>
+<div class="table"><table>
+<thead><tr><th>Fonction</th><th>Résultat</th></tr></thead>
+<tbody>
+<tr><td><code>selected()</code></td><td>Calques choisis dans la timeline, du bas vers le haut. Sans sélection : l'objet actif, caméra comprise</td></tr>
+<tr><td><code>layers()</code></td><td>Tous les calques, du bas vers le haut</td></tr>
+<tr><td><code>name(c)</code>, <code>rename(c, "…")</code></td><td>Lire ou changer le nom</td></tr>
+<tr><td><code>kind(c)</code></td><td><code>"Raster"</code>, <code>"Toon Raster"</code>, <code>"Vector"</code> ou <code>"Video"</code></td></tr>
+<tr><td><code>visible(c)</code>, <code>group(c)</code></td><td>Visibilité, nom du groupe ou rien</td></tr>
+<tr><td><code>blend(c)</code>, <code>set_blend(c, "Multiply")</code></td><td>Mode de fusion</td></tr>
+</tbody>
+</table></div>
+<p><strong>Animation</strong> (<code>c</code> est un calque ou un effet)</p>
+<div class="table"><table>
+<thead><tr><th>Fonction</th><th>Résultat</th></tr></thead>
+<tbody>
+<tr><td><code>channels(c)</code></td><td>Noms des canaux</td></tr>
+<tr><td><code>get(c, "X", image)</code></td><td>Valeur à une image, ou à l'image en cours si elle n'est pas donnée</td></tr>
+<tr><td><code>set(c, "X", valeur)</code></td><td>Valeur du canal quand il n'a pas de clé</td></tr>
+<tr><td><code>key(c, "X", image, valeur)</code></td><td>Pose une clé. On peut ajouter l'interpolation (<code>"constant"</code>, <code>"linear"</code>, <code>"bezier"</code>, <code>"sine"</code>, <code>"cubic"</code>, <code>"expo"</code>, <code>"back"</code>, <code>"bounce"</code>, <code>"elastic"</code>), puis <code>"in"</code>, <code>"out"</code> ou <code>"in_out"</code></td></tr>
+<tr><td><code>keys(c, "X")</code></td><td>Images des clés</td></tr>
+<tr><td><code>unkey(c, "X", de, à)</code></td><td>Retire les clés de cet intervalle</td></tr>
+<tr><td><code>shift_keys(c, "X", décalage)</code></td><td>Décale toutes les clés en gardant leurs courbes</td></tr>
+</tbody>
+</table></div>
+<p>Les canaux d'un calque sont <code>Position X</code> (ou <code>X</code>), <code>Position Y</code> (ou <code>Y</code>), <code>Rotation</code>, <code>Scale X</code>, <code>Scale Y</code>, <code>Opacity</code>, <code>Shear X</code>, <code>Shear Y</code>, <code>Center X</code> et <code>Center Y</code>. Un style dont la couleur est animée ajoute les siens : <code>Style 0 Red</code>, <code>Style 0 Green</code>, <code>Style 0 Blue</code> (de 0 à 255) et <code>Style 0 Opacity</code> (en %).</p>
+<p><strong>Dessins et expositions</strong></p>
+<div class="table"><table>
+<thead><tr><th>Fonction</th><th>Résultat</th></tr></thead>
+<tbody>
+<tr><td><code>drawings(c)</code></td><td>Numéros des dessins du calque</td></tr>
+<tr><td><code>cell(c, image)</code></td><td>Dessin visible à cette image, 0 s'il n'y en a pas</td></tr>
+<tr><td><code>expose(c, image, dessin)</code></td><td>Montre ce dessin à partir de cette image. <code>0</code> : vide ; rien (<code>None</code>, <code>nil</code>) : prolonge le précédent</td></tr>
+<tr><td><code>clear_cells(c, de, à)</code></td><td>Efface les expositions</td></tr>
+<tr><td><code>copy_drawing(c, dessin)</code></td><td>Copie un dessin et donne le numéro de la copie</td></tr>
+<tr><td><code>length(c)</code>, <code>looped(c)</code></td><td>Nombre d'images exposées, présence d'une boucle</td></tr>
+</tbody>
+</table></div>
+<p><strong>Effets</strong></p>
+<div class="table"><table>
+<thead><tr><th>Fonction</th><th>Résultat</th></tr></thead>
+<tbody>
+<tr><td><code>effects(c)</code></td><td>Effets du calque</td></tr>
+<tr><td><code>add_effect(c, "Glow")</code></td><td>Ajoute un effet et le donne. Un effet d'addon peut aussi être désigné par <code>"addon/effet"</code></td></tr>
+</tbody>
+</table></div>
+<p><strong>Calcul et messages</strong></p>
+<div class="table"><table>
+<thead><tr><th>Fonction</th><th>Résultat</th></tr></thead>
+<tbody>
+<tr><td><code>noise(x)</code>, <code>noise(x, variante)</code></td><td>Bruit doux de -1 à 1, toujours le même pour les mêmes valeurs</td></tr>
+<tr><td><code>clamp(x, min, max)</code>, <code>mix(a, b, t)</code></td><td>Borner une valeur, mélanger deux valeurs</td></tr>
+<tr><td><code>print(…)</code></td><td>Écrit dans la fenêtre de la commande, comme le <code>print</code> du langage</td></tr>
+<tr><td><code>stop("…")</code></td><td>Arrête la commande avec ce message, sans rien changer à la scène</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="ce-quun-addon-ne-peut-pas-faire">Ce qu'un addon ne peut pas faire</h2>
+<ul>
+<li>Lire ou écrire des fichiers, aller sur Internet, lancer un programme, sauf pour une commande en Python.</li>
+<li>Dessiner des traits, ajouter un outil, un panneau, un pinceau ou un format d'import.</li>
+</ul>
+<p>Une scène qui utilise un effet absent s'ouvre quand même : le node devient rouge, laisse passer l'image et garde ses réglages.</p>
+</main>
+<script>
+// Each h2 or h3 with what follows it is a part: the search keeps the parts that hold every word.
+const main = document.querySelector('main'), find = document.getElementById('find'), count = document.getElementById('count');
+const links = [...document.querySelectorAll('#toc a[href^="#"]')], parts = [];
+for (const e of main.children) {
+  if (/^H[123]$/.test(e.tagName) || !parts.length) parts.push({ head: e, all: [], chapter: e.tagName === 'H3' ? parts.findLast(p => p.head.tagName === 'H2') : null });
+  parts.at(-1).all.push(e);
+}
+const plain = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+for (const p of parts) p.text = plain(p.all.map(e => e.textContent).join(' '));
+find.addEventListener('input', () => {
+  const words = plain(find.value).split(/\s+/).filter(Boolean);
+  const hits = new Set(parts.filter(p => words.every(w => p.text.includes(w))));
+  const n = hits.size, chapters = new Set([...hits].map(p => p.chapter));
+  for (const p of parts) {
+    const on = !words.length || hits.has(p);
+    // The title of a chapter stays above the parts found in it.
+    for (const e of p.all) e.hidden = !(on || e === p.head && chapters.has(p));
+    const l = links.find(l => l.getAttribute('href') === '#' + p.head.id);
+    if (l) l.hidden = !(on || chapters.has(p));
+  }
+  count.textContent = !words.length ? '' : n ? n + (n > 1 ? ' sections trouvées' : ' section trouvée') : 'Aucun résultat';
+});
+find.addEventListener('keydown', e => { if (e.key === 'Escape') { find.value = ''; find.dispatchEvent(new Event('input')); } });
+const theme = document.getElementById('theme'), root = document.documentElement;
+const named = () => { theme.title = root.dataset.theme === 'light' ? 'Mode sombre' : 'Mode clair'; theme.setAttribute('aria-label', theme.title); };
+theme.addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'; try { localStorage.setItem('aninim-doc-theme', root.dataset.theme); } catch {} named(); });
+named();
+// The part being read is marked in the table of contents.
+const follow = () => {
+  let now = null;
+  for (const l of links) { const h = document.getElementById(l.getAttribute('href').slice(1)); if (h && !h.hidden && h.getBoundingClientRect().top < 120) now = l; }
+  for (const l of links) l.classList.toggle('here', l === now);
+  if (now && !find.value) { const box = document.getElementById('toc'), r = now.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 2; }
+};
+addEventListener('scroll', follow, { passive: true });
+follow();
+</script>
+</body>
+</html>
