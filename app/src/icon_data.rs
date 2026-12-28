@@ -242,6 +242,8 @@ icons! {
     WINDOW "window";
     TEXT "text";
     BOOKMARKS "bookmarks";
+    STAR_ON "star_on";
+    STAR_OFF "star_off";
     BACKDROP_PAN "backdrop_pan";
     GESTURE_ROTATE "gesture_rotate";
     GRID "grid";

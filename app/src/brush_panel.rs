@@ -14,33 +14,26 @@ fn category_icon(c: &str) -> &'static icons::Icon {
     }
 }
 
-/// How the panel lays brushes out.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
-pub enum BrushView {
-    /// Small pictures side by side, the name under each.
-    Tiles,
-    /// One thin line per brush: name, then stroke.
-    List,
-    /// One tall line per brush, with a large stroke.
-    Large,
-}
-/// Which categories are shown: all, one of the built-in ones, or everything imported.
+/// Which brushes are shown: all, the favourites, the last used, one of the built-in families, or everything imported.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Only { #[default] All, Builtin(usize), Imported }
+pub enum Only { #[default] All, Favourites, Recent, Builtin(usize), Imported }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab { Stroke, Stabilize, Taper, Shape, Grain, Paint, Wet, Color, Dynamics, About }
-pub struct BrushUi { thumbs: std::collections::HashMap<(usize, [u32; 2]), (Brush, egui::TextureHandle)>, filter: String, pub only: Only, pub report: Vec<(bool, String)>,
+pub struct BrushUi { thumbs: std::collections::HashMap<(usize, [u32; 2]), (Brush, egui::TextureHandle)>, filter: String, pub only: Only,
+    /// The last used brushes as listed: they keep their places while the pointer is over them.
+    recent: Vec<String>,
+    pub report: Vec<(bool, String)>,
     pub tab: Tab,
     /// Stamp and grain pictures of the settings window, with what they were made from.
     pictures: Vec<(String, egui::TextureHandle)>,
     /// Brush whose settings window is open.
     pub window: Option<usize> }
-impl Default for BrushUi { fn default() -> Self { Self { thumbs: Default::default(), filter: String::new(), only: Only::All, report: vec![], window: None, tab: Tab::Stroke, pictures: vec![] } } }
+impl Default for BrushUi { fn default() -> Self { Self { thumbs: Default::default(), filter: String::new(), only: Only::All, recent: vec![], report: vec![], window: None, tab: Tab::Stroke, pictures: vec![] } } }
 
-/// Size of the picture of a line, and of a tile (drawn at half that size, sharp on any screen).
+/// Size of the picture in the settings, and in the list (drawn at less than half that size, sharp on any screen).
 const LINE: [u32; 2] = [176, 44];
-const TILE: [u32; 2] = [144, 60];
+const ROW: [u32; 2] = [352, 88];
 fn thumb(ctx: &egui::Context, st: &mut Studio, i: usize, size: [u32; 2]) -> egui::TextureHandle {
     let b = &st.brushes[i];
     // Size and opacity changes are frequent and barely change the preview: compare everything, regenerate on change.
@@ -53,6 +46,9 @@ fn thumb(ctx: &egui::Context, st: &mut Studio, i: usize, size: [u32; 2]) -> egui
         let x = (w - h) / 2;
         for y in 0..h { px[(y * w + x) * 4..(y * w + x + h) * 4].copy_from_slice(&one[y * h * 4..(y + 1) * h * 4]) }
         px
+    } else if size == ROW {
+        // Drawn smaller than it is: a thicker mark keeps thin brushes easy to see.
+        preview(&Brush { size: b.size * 1.6, taper: b.taper * 2.0, ..b.clone() }, size[0], size[1])
     } else { preview(b, size[0], size[1]) };
     let t = ctx.load_texture("brush", ColorImage::from_rgba_premultiplied([w, h], &px), egui::TextureOptions::LINEAR);
     st.brush_ui.thumbs.insert((i, size), (b.clone(), t.clone()));
@@ -78,97 +74,139 @@ pub fn ui(ui: &mut Ui, st: &mut Studio) {
             ui.add(egui::Label::new(egui::RichText::new(format!("This is a {} layer: the Brush tool draws clean lines here. Brush presets paint on Raster and Toon Raster layers.", k.name())).size(11.5).color(theme::soft())).wrap());
         });
     }
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        let w = ui.available_width() - 3.0 * 28.0 - 4.0;
-        ui.add(egui::TextEdit::singleline(&mut st.brush_ui.filter).margin(vec2(8.0, 4.0)).hint_text("Search brushes").desired_width(w - 16.0));
-        ui.add_space(4.0);
-        for (v, i, tip) in [(BrushView::Tiles, &ic::GRID, "Small pictures"), (BrushView::List, &ic::COLLAPSEMENU, "Thin list"), (BrushView::Large, &ic::STROKE, "Large strokes")] {
-            icons::choice(ui, &mut st.prefs.brush_view, v, i, tip);
-        }
-    });
-    // One category at a time, or all of them.
     let imported = st.brushes.iter().any(|b| !CATEGORIES.contains(&b.category.as_str()));
     if !imported && st.brush_ui.only == Only::Imported { st.brush_ui.only = Only::All }
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        let only = &mut st.brush_ui.only;
-        icons::choice(ui, only, Only::All, &ic::BRUSHES_ALL, "All brushes");
-        for (i, c) in CATEGORIES.iter().enumerate() { icons::choice(ui, only, Only::Builtin(i), category_icon(c), c); }
-        if imported { icons::choice(ui, only, Only::Imported, &ic::IMPORT, "Imported brushes"); }
-    });
-    let q = st.brush_ui.filter.to_lowercase();
-    let mut cats: Vec<String> = CATEGORIES.iter().map(|c| c.to_string()).collect();
-    for b in &st.brushes { if !cats.contains(&b.category) { cats.push(b.category.clone()) } }
-    let only = st.brush_ui.only;
-    cats.retain(|c| match only { Only::All => true, Only::Builtin(i) => c == CATEGORIES[i], Only::Imported => !CATEGORIES.contains(&c.as_str()) });
-    let view = st.prefs.brush_view;
-    // A list of its own per category and view: another one starts from its top.
-    egui::ScrollArea::vertical().id_salt(("blist", view, format!("{only:?}"))).auto_shrink(false).show(ui, |ui| {
-        // The middle button held only scrolls through the list, as in the timeline.
-        let panning = widgets::middle_pan(ui, "blist", st.prefs.timeline_pan);
-        let mut none = true;
-        for cat in cats {
-            let list: Vec<usize> = (0..st.brushes.len())
-                .filter(|i| st.brushes[*i].category == cat && st.brushes[*i].name.to_lowercase().contains(&q)).collect();
-            if list.is_empty() { continue }
-            none = false;
-            match view {
-                BrushView::Large => widgets::section(ui, category_icon(&cat), &cat, |ui| lines(ui, st, &list, 46.0, panning)),
-                _ => widgets::slim(ui, &format!("{cat}  ({})", list.len()), &cat, |ui| if view == BrushView::Tiles { tiles(ui, st, &list, panning) } else { lines(ui, st, &list, 25.0, panning) }),
-            }
-        }
-        if none { ui.weak("No brush matches"); }
-    });
+    let full = ui.available_rect_before_wrap();
+    // A narrow panel keeps the icons of the rail only.
+    let names = full.width() >= 230.0;
+    let rail_w = if names { 94.0 } else { 28.0 };
+    let edge = full.min.x + rail_w + 3.0;
+    // The rail reaches the edges of the card, past the margins of its contents.
+    let ground = Rect::from_min_max(full.min - vec2(9.0, 5.0), pos2(edge, full.max.y + 9.0));
+    ui.painter().rect_filled(ground, egui::Rounding { sw: 10.0, ..Default::default() }, theme::mix(theme::panel(), theme::sunk(), 0.5));
+    let mut left = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(full.min - vec2(3.0, 0.0), pos2(full.min.x - 3.0 + rail_w, full.max.y))).id_salt("brush rail"));
+    rail(&mut left, st, names, imported);
+    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(edge + 8.0, full.min.y), full.max)).id_salt("brush list"));
+    list(&mut right, st);
+    ui.allocate_rect(full, Sense::hover());
 }
 
-/// Brushes side by side, as many per row as fit.
-fn tiles(ui: &mut Ui, st: &mut Studio, list: &[usize], panning: bool) {
-    const GAP: f32 = 4.0;
+/// The families, on the left: everything, favourites and last used, then one line per family, and Import at the bottom.
+fn rail(ui: &mut Ui, st: &mut Studio, names: bool, imported: bool) {
+    const GAP: f32 = 2.0;
+    const RULE: f32 = 9.0;
+    let mut lines: Vec<(Only, &'static icons::Icon, &str, &str)> = vec![
+        (Only::All, &ic::BRUSHES_ALL, "All", "All brushes"),
+        (Only::Favourites, &ic::STAR_OFF, "Favourites", "Favourite brushes: click the star of a brush to add it"),
+        (Only::Recent, &ic::TIME, "Recent", "Last used brushes"),
+    ];
+    for (i, short) in ["Sketch", "Ink", "Paint", "Charcoal", "Airbrush"].into_iter().enumerate() { lines.push((Only::Builtin(i), category_icon(CATEGORIES[i]), short, CATEGORIES[i])) }
+    if imported { lines.push((Only::Imported, &ic::FILE_FOLDER, "Imported", "Imported brushes and copies")) }
+    let room = ui.available_height();
+    let n = lines.len() as f32 + 1.0;
+    // Lines get a little lower in a low panel, then scroll.
+    let h = ((room - RULE - n * GAP) / n).clamp(24.0, 30.0);
     ui.spacing_mut().item_spacing.y = GAP;
-    let w = ui.available_width();
-    let n = (((w + GAP) / (62.0 + GAP)).floor() as usize).max(1);
-    let tw = (w + GAP) / n as f32 - GAP;
-    for row in list.chunks(n) {
-        let (r, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
-        if !ui.is_rect_visible(r) { continue }
-        for (k, i) in row.iter().enumerate() {
-            let t = Rect::from_min_size(pos2(r.min.x + k as f32 * (tw + GAP), r.min.y), vec2(tw, r.height()));
-            cell(ui, st, *i, t, panning, 9.0, |ui, st, r| {
-                let on = st.brush_index() == *i;
-                let t = thumb(ui.ctx(), st, *i, TILE);
-                let p = ui.painter_at(r);
-                // The stroke fills the width of the tile, or its height, and never stretches.
-                let area = Rect::from_min_max(r.min + vec2(3.0, 2.0), pos2(r.max.x - 3.0, r.max.y - 11.0));
-                let z = (area.width() / TILE[0] as f32).max(area.height() / TILE[1] as f32).min(0.55);
-                let img = Rect::from_center_size(area.center(), vec2(TILE[0] as f32, TILE[1] as f32) * z);
-                p.with_clip_rect(area.intersect(p.clip_rect())).image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), theme::stroke(on));
-                let g = one_line(ui, &st.brushes[*i].name, 8.0, r.width() - 6.0);
-                p.galley(pos2(r.center().x - g.size().x / 2.0, r.max.y - 2.0 - g.size().y), g, theme::over(on));
-            });
+    egui::ScrollArea::vertical().id_salt("brush rail").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+        let searching = !st.brush_ui.filter.trim().is_empty();
+        for (k, (only, icon, short, tip)) in lines.iter().enumerate() {
+            if k == 3 {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), RULE - GAP), Sense::hover());
+                ui.painter().hline(r.x_range().shrink(8.0_f32.min(r.width() / 4.0)), r.center().y, Stroke::new(1.0_f32, theme::rule()));
+            }
+            if rail_line(ui, icon, short, tip, names, h, !searching && st.brush_ui.only == *only) { st.brush_ui.only = *only; st.brush_ui.filter.clear() }
         }
-    }
+        ui.add_space((room - RULE - n * (h + GAP)).max(0.0));
+        if rail_line(ui, &ic::IMPORT, "Import…", "Import Procreate .brush and .brushset, or Photoshop .abr", names, h, false) { import_dialog(st) }
+    });
 }
-/// One brush per line of height `h`: its name, then its stroke.
-fn lines(ui: &mut Ui, st: &mut Studio, list: &[usize], h: f32, panning: bool) {
-    let thin = h < 40.0;
-    if thin { ui.spacing_mut().item_spacing.y = 2.0 }
-    for i in list {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-        if !ui.is_rect_visible(r) { continue }
-        cell(ui, st, *i, r, panning, if thin { 7.0 } else { 12.0 }, |ui, st, r| {
-            let on = st.brush_index() == *i;
-            let t = thumb(ui.ctx(), st, *i, LINE);
-            let p = ui.painter_at(r);
-            let (ih, z) = (r.height() - if thin { 4.0 } else { 8.0 }, (r.height() - if thin { 4.0 } else { 8.0 }) / LINE[1] as f32);
-            let left = if thin { (r.width() * 0.52).max(r.width() - 8.0 - LINE[0] as f32 * z) } else { 74.0 };
-            let img = Rect::from_min_size(pos2(r.min.x + left, r.center().y - ih / 2.0), vec2((LINE[0] as f32 * z).min(r.width() - left - 8.0), ih));
-            if img.width() > 8.0 { p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(img.width() / (LINE[0] as f32 * z), 1.0)), theme::stroke(on)); }
-            let g = if thin { one_line(ui, &st.brushes[*i].name, 11.5, left - 14.0) }
-                else { ui.fonts(|f| f.layout(st.brushes[*i].name.clone(), egui::FontId::proportional(10.0), Color32::PLACEHOLDER, 60.0)) };
-            p.galley(pos2(r.min.x + if thin { 8.0 } else { 12.0 }, r.center().y - g.size().y / 2.0), g, theme::over(on));
-        });
+fn rail_line(ui: &mut Ui, icon: &icons::Icon, name: &str, tip: &str, names: bool, h: f32, on: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
+    let p = ui.painter();
+    if on || resp.hovered() { p.rect_filled(r, 8.0, if on { theme::accent() } else { theme::hover() }); }
+    let ink = if on { theme::over(true) } else { theme::soft() };
+    icons::paint(p, if names { r.left_center() + vec2(15.0, 0.0) } else { r.center() }, 15.0, icon, if on { theme::stroke(true) } else { ink });
+    if names {
+        let g = one_line(ui, name, 11.5, r.width() - 30.0);
+        p.galley(pos2(r.min.x + 28.0, r.center().y - g.size().y / 2.0), g, ink);
     }
+    resp.on_hover_text(tip).clicked()
+}
+
+/// What the favourites and the last used brushes are remembered by.
+pub fn key(b: &Brush) -> String { format!("{}/{}", b.category, b.name) }
+fn favourite(st: &Studio, i: usize) -> bool { let k = key(&st.brushes[i]); st.prefs.brush_favourites.contains(&k) }
+fn toggle_favourite(st: &mut Studio, i: usize) {
+    let k = key(&st.brushes[i]);
+    let l = &mut st.prefs.brush_favourites;
+    if l.contains(&k) { l.retain(|x| *x != k) } else { l.push(k) }
+}
+/// Brushes to show, in order. A search looks through every family.
+fn shown(st: &Studio) -> Vec<usize> {
+    let q = st.brush_ui.filter.trim().to_lowercase();
+    let mut order: Vec<&str> = CATEGORIES.to_vec();
+    for b in &st.brushes { if !order.contains(&b.category.as_str()) { order.push(&b.category) } }
+    let mut all: Vec<usize> = (0..st.brushes.len()).collect();
+    all.sort_by_key(|i| order.iter().position(|c| *c == st.brushes[*i].category));
+    if !q.is_empty() { all.retain(|i| st.brushes[*i].name.to_lowercase().contains(&q)); return all }
+    match st.brush_ui.only {
+        Only::All => {}
+        Only::Favourites => all.retain(|i| favourite(st, *i)),
+        Only::Recent => return st.brush_ui.recent.iter().filter_map(|k| st.brushes.iter().position(|b| key(b) == *k)).collect(),
+        Only::Builtin(c) => all.retain(|i| st.brushes[*i].category == CATEGORIES[c]),
+        Only::Imported => all.retain(|i| !CATEGORIES.contains(&st.brushes[*i].category.as_str())),
+    }
+    all
+}
+fn list(ui: &mut Ui, st: &mut Studio) {
+    ui.add(egui::TextEdit::singleline(&mut st.brush_ui.filter).margin(vec2(8.0, 4.0)).hint_text("Search brushes").desired_width(ui.available_width() - 16.0));
+    // A brush just picked goes first, but not under the pointer that picked it.
+    if !ui.rect_contains_pointer(ui.available_rect_before_wrap()) { st.brush_ui.recent.clone_from(&st.prefs.brush_recent) }
+    let list = shown(st);
+    let only = st.brush_ui.only;
+    // A list of its own per family: another one starts from its top.
+    egui::ScrollArea::vertical().id_salt(("blist", format!("{only:?}"))).auto_shrink(false).show(ui, |ui| {
+        // The middle button held only scrolls through the list, as in the timeline.
+        let panning = widgets::middle_pan(ui, "blist", st.prefs.timeline_pan);
+        ui.spacing_mut().item_spacing.y = 3.0;
+        if list.is_empty() {
+            let t = if !st.brush_ui.filter.trim().is_empty() { "No brush matches" } else if only == Only::Favourites { "Click the star of a brush to keep it here." } else { "The brushes you use come here." };
+            ui.add(egui::Label::new(egui::RichText::new(t).size(11.5).color(theme::dim())).wrap());
+        }
+        let mut set = String::new();
+        for i in list {
+            // Imported brushes under the name of the file they came with.
+            if only == Only::Imported && st.brush_ui.filter.trim().is_empty() && st.brushes[i].category != set {
+                set.clone_from(&st.brushes[i].category);
+                let t = set.strip_prefix("Imported: ").unwrap_or(&set);
+                ui.add(egui::Label::new(egui::RichText::new(t).size(11.0).color(theme::dim())).truncate());
+            }
+            line(ui, st, i, panning);
+        }
+    });
+}
+/// One brush: its name, its star, and a large stroke under them.
+fn line(ui: &mut Ui, st: &mut Studio, i: usize, panning: bool) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
+    if !ui.is_rect_visible(r) { return }
+    cell(ui, st, i, r, panning, 10.0, |ui, st, r| {
+        let on = st.brush_index() == i;
+        let t = thumb(ui.ctx(), st, i, ROW);
+        let p = ui.painter_at(r);
+        let w = (r.width() - 12.0).clamp(1.0, 160.0);
+        let img = Rect::from_center_size(pos2(r.center().x, r.min.y + 33.0), vec2(w, w * ROW[1] as f32 / ROW[0] as f32));
+        p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), theme::stroke(on));
+        let g = one_line(ui, &st.brushes[i].name, 10.0, r.width() - 34.0);
+        p.galley(pos2(r.min.x + 10.0, r.min.y + 5.0), g, if on { theme::over(true) } else { theme::soft() });
+    });
+    if i >= st.brushes.len() { return }
+    let (on, fav) = (st.brush_index() == i, favourite(st, i));
+    if panning || !(fav || on || ui.rect_contains_pointer(r)) { return }
+    let s = Rect::from_min_size(pos2(r.max.x - 24.0, r.min.y), vec2(24.0, 24.0));
+    let resp = ui.interact(s, ui.id().with(("star", i)), Sense::click()).on_hover_text(if fav { "Remove from favourites" } else { "Add to favourites" });
+    let ink = if on { theme::stroke(true) } else if fav || resp.hovered() { theme::text() } else { theme::dim() };
+    icons::paint(ui.painter(), s.center(), 13.0, if fav { &ic::STAR_ON } else { &ic::STAR_OFF }, ink);
+    if resp.clicked() { toggle_favourite(st, i) }
 }
 /// Text on one line, cut with an ellipsis where it is too long.
 fn one_line(ui: &Ui, t: &str, size: f32, w: f32) -> std::sync::Arc<egui::Galley> {
@@ -176,7 +214,7 @@ fn one_line(ui: &Ui, t: &str, size: f32, w: f32) -> std::sync::Arc<egui::Galley>
     job.wrap = egui::text::TextWrapping::truncate_at_width(w.max(8.0));
     ui.fonts(|f| f.layout_job(job))
 }
-/// The place of brush `i`, whatever the view: background, choice, menu and tooltip.
+/// The place of brush `i`: background, choice, menu and tooltip.
 fn cell(ui: &mut Ui, st: &mut Studio, i: usize, r: Rect, panning: bool, round: f32, draw: impl FnOnce(&mut Ui, &mut Studio, Rect)) {
     let resp = ui.interact(r, ui.id().with(("brush", i)), Sense::click());
     let on = st.brush_index() == i;
@@ -208,7 +246,7 @@ pub fn import(st: &mut Studio, files: &[std::path::PathBuf]) {
             Err(e) => { bad += 1; st.brush_ui.report.push((false, format!("{name}: {e}"))) }
         }
     }
-    if n > 0 { st.pick_brush(st.brushes.len() - n); st.save_brushes() }
+    if n > 0 { st.pick_brush(st.brushes.len() - n); st.save_brushes(); st.brush_ui.only = Only::Imported; st.brush_ui.filter.clear() }
     st.status = match (n, bad) {
         (0, _) => st.brush_ui.report.first().map_or(String::new(), |r| r.1.clone()),
         (n, 0) => format!("{n} brush(es) imported"),
@@ -237,6 +275,8 @@ fn brush_menu(ui: &mut Ui, st: &mut Studio, i: usize) {
     if i >= st.brushes.len() { return }
     ui.label(egui::RichText::new(&st.brushes[i].name).strong().color(theme::strong()));
     if icons::labeled(ui, &ic::OPTIONS, "Settings…").clicked() { st.brush_ui.window = Some(i); ui.close_menu() }
+    let fav = favourite(st, i);
+    if icons::labeled(ui, if fav { &ic::STAR_ON } else { &ic::STAR_OFF }, if fav { "Remove from favourites" } else { "Add to favourites" }).clicked() { toggle_favourite(st, i); ui.close_menu() }
     if icons::labeled(ui, &ic::DUPLICATE, "Duplicate").clicked() { duplicate(st, i); ui.close_menu() }
     let own = st.brushes[i].imported;
     let r = ui.add_enabled(own, icons::button(ui, &ic::TRASH, "Delete"));
@@ -246,12 +286,16 @@ fn duplicate(st: &mut Studio, i: usize) {
     let mut b = st.brushes[i].clone();
     b.name += " copy";
     (b.imported, b.category) = (true, if b.category.starts_with("Imported") { b.category } else { "Imported: My brushes".into() });
+    // A name of its own: favourites and recent brushes go by it.
+    let first = b.name.clone();
+    for n in 2.. { if st.brushes.iter().all(|x| key(x) != key(&b)) { break } b.name = format!("{first} {n}") }
     st.add_brush(b);
 }
 fn delete(st: &mut Studio, i: usize) {
     if !st.brushes.get(i).is_some_and(|b| b.imported) { return }
-    let name = st.brushes[i].name.clone();
+    let (name, k) = (st.brushes[i].name.clone(), key(&st.brushes[i]));
     st.remove_brush(i);
+    if st.brushes.iter().all(|b| key(b) != k) { for l in [&mut st.prefs.brush_favourites, &mut st.prefs.brush_recent] { l.retain(|x| *x != k) } }
     st.brush_ui.thumbs.clear();
     st.brush_ui.window = match st.brush_ui.window { Some(w) if w == i => None, Some(w) if w > i => Some(w - 1), w => w };
     st.status = format!("Brush {name} deleted");
@@ -592,7 +636,11 @@ pub fn settings(ui: &mut Ui, st: &mut Studio, i: usize) {
         Tab::About => {
             let b = &mut st.brushes[i];
             heading(ui, "Brush");
+            let old = key(b);
             widgets::row(ui, "Name", None, |ui| ui.add(egui::TextEdit::singleline(&mut b.name).margin(vec2(8.0, 4.0)).desired_width((ui.available_width() - 90.0).max(80.0))));
+            // A renamed brush stays a favourite.
+            let new = key(b);
+            if new != old { for l in [&mut st.prefs.brush_favourites, &mut st.prefs.brush_recent] { for k in l.iter_mut().filter(|k| **k == old) { k.clone_from(&new) } } }
             widgets::row(ui, "Author", None, |ui| ui.add(egui::TextEdit::singleline(&mut b.author).margin(vec2(8.0, 4.0)).desired_width((ui.available_width() - 90.0).max(80.0))));
             ui.add(egui::TextEdit::multiline(&mut b.notes).hint_text("Notes").desired_rows(3).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
@@ -633,7 +681,7 @@ mod middle_tests {
         let last = st.brushes.len() - 1;
         st.pick_brush(last);
         for _ in 0..3 { run(&mut st, vec![]) }
-        let q = egui::pos2(100.0, 210.0);
+        let q = egui::pos2(250.0, 210.0);
         let before = st.brush_index();
         run(&mut st, vec![egui::Event::PointerMoved(q)]);
         run(&mut st, vec![egui::Event::PointerButton { pos: q, button: egui::PointerButton::Middle, pressed: true, modifiers: Default::default() }]);
@@ -658,5 +706,78 @@ mod middle_tests {
         run2(&mut fresh, vec![egui::Event::PointerMoved(q)]);
         for pressed in [true, false] { run2(&mut fresh, vec![egui::Event::PointerButton { pos: q, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }]) }
         assert_ne!(fresh.brush_index(), scrolled, "without the scroll, the same spot holds another brush");
+    }
+
+    /// One frame of the panel in a window `w` wide, and the shapes it painted.
+    fn frame(ctx: &egui::Context, st: &mut Studio, w: f32, t: f64, events: Vec<egui::Event>) {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(w, 420.0))), time: Some(t), events, ..Default::default() };
+        let _ = ctx.run(input, |ctx| { egui::CentralPanel::default().show(ctx, |u| super::ui(u, st)); });
+    }
+    fn click(ctx: &egui::Context, st: &mut Studio, w: f32, t: &mut f64, q: egui::Pos2) {
+        let b = |pressed| egui::Event::PointerButton { pos: q, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for e in [vec![egui::Event::PointerMoved(q)], vec![], vec![b(true)], vec![b(false)], vec![]] { *t += 0.4; frame(ctx, st, w, *t, e) }
+    }
+    #[test]
+    fn a_star_keeps_a_brush_and_does_not_pick_it() {
+        let (mut st, ctx, mut t) = (Studio::new(), egui::Context::default(), 0.0);
+        st.prefs.brush_favourites.clear();
+        st.pick_brush(20);
+        for _ in 0..3 { t += 0.1; frame(&ctx, &mut st, 330.0, t, vec![]) }
+        // The first line: its star is in its top right corner, before the scroll bar.
+        let y = 8.0 + 26.0 + 14.0;
+        let x = (290..322).step_by(4).map(|x| x as f32).find(|x| {
+            click(&ctx, &mut st, 330.0, &mut t, pos2(*x, y));
+            !st.prefs.brush_favourites.is_empty()
+        }).expect("a star");
+        assert_eq!(st.prefs.brush_favourites, [key(&st.brushes[0])]);
+        st.pick_brush(20);
+        click(&ctx, &mut st, 330.0, &mut t, pos2(x, y));
+        assert!(st.prefs.brush_favourites.is_empty(), "a second click takes it out");
+        assert_eq!(st.brush_index(), 20, "the star picks nothing");
+    }
+    #[test]
+    fn families_favourites_recent_and_search_show_their_brushes() {
+        let mut st = Studio::new();
+        assert_eq!(shown(&st).len(), st.brushes.len());
+        st.brush_ui.only = Only::Builtin(1);
+        assert!(!shown(&st).is_empty() && shown(&st).iter().all(|i| st.brushes[*i].category == CATEGORIES[1]));
+        st.brush_ui.filter = "pencil".into();
+        assert!(shown(&st).contains(&0), "a search looks everywhere");
+        st.brush_ui.filter.clear();
+        (st.prefs.brush_favourites, st.prefs.brush_recent) = (vec![], vec![]);
+        toggle_favourite(&mut st, 9);
+        st.brush_ui.only = Only::Favourites;
+        assert_eq!(shown(&st), [9]);
+        for i in [3, 5, 3, 7] { st.pick_brush(i) }
+        st.brush_ui.recent = st.prefs.brush_recent.clone();
+        st.brush_ui.only = Only::Recent;
+        assert_eq!(shown(&st), [7, 3, 5], "the last one first, each once");
+        for i in 0..20 { st.pick_brush(i) }
+        assert_eq!(st.prefs.brush_recent.len(), crate::prefs::RECENT_BRUSHES);
+        let back = serde_json::from_str::<crate::prefs::Prefs>(&serde_json::to_string(&st.prefs).unwrap()).unwrap();
+        assert_eq!((&back.brush_favourites, &back.brush_recent), (&st.prefs.brush_favourites, &st.prefs.brush_recent));
+    }
+    #[test]
+    fn copies_have_names_of_their_own_and_a_deleted_one_leaves_the_lists() {
+        let mut st = Studio::new();
+        let n = st.brushes.len();
+        duplicate(&mut st, 0);
+        duplicate(&mut st, 0);
+        assert_ne!(st.brushes[n].name, st.brushes[n + 1].name);
+        toggle_favourite(&mut st, n);
+        let k = key(&st.brushes[n]);
+        delete(&mut st, n);
+        assert!(!st.prefs.brush_favourites.contains(&k) && !st.prefs.brush_recent.contains(&k));
+    }
+    #[test]
+    fn the_rail_changes_family_at_any_width() {
+        for w in [330.0, 180.0, 60.0] {
+            let (mut st, ctx, mut t) = (Studio::new(), egui::Context::default(), 0.0);
+            st.brush_ui.filter = "pencil".into();
+            for _ in 0..3 { t += 0.1; frame(&ctx, &mut st, w, t, vec![]) }
+            click(&ctx, &mut st, w, &mut t, pos2(18.0, 8.0 + 3.5 * 32.0 + 9.0));
+            assert_eq!(st.brush_ui.only, Only::Builtin(0), "{w}");
+            assert!(st.brush_ui.filter.is_empty());
+        }
     }
 }

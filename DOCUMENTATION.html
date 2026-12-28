@@ -162,12 +162,12 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 
 <h1 id="aninim--documentation">AniNim : documentation</h1>
 <p>AniNim est un studio d'animation 2D pour Windows, écrit en Rust. Des versions d'essai existent pour Mac et Linux. Il reprend la logique de Tahoma2D (niveaux, Xsheet, expositions, palettes), l'interface et l'éditeur de courbes de Blender, et des pinceaux inspirés de Procreate.</p>
-<p>Version décrite : <strong>0.2.63</strong> du 28 décembre 2026. Les menus et les boutons gardent leur nom anglais, comme dans l'application. Clique sur une image pour l'agrandir.</p>
+<p>Version décrite : <strong>0.2.64</strong> du 28 décembre 2026. Les menus et les boutons gardent leur nom anglais, comme dans l'application. Clique sur une image pour l'agrandir.</p>
 
 <h1 id="utiliser-aninim">Utiliser AniNim</h1>
 
 <h2 id="1-lancer-lapplication">1. Lancer l'application</h2>
-<p>Télécharge la dernière version dans la page Releases du projet sur GitHub et lance <code>AniNim-…-setup.exe</code>. L'installeur ne demande pas de droits d'administrateur : il ajoute AniNim au menu Démarrer et lui associe les scènes. Il n'est pas signé, donc Windows peut afficher « éditeur inconnu ». Pour désinstaller, passe par les paramètres de Windows : tes scènes restent, et tes réglages aussi, sauf si tu demandes de les supprimer.</p>
+<p>Télécharge la dernière version dans la page Releases du projet sur GitHub et lance <code>AniNim-…-setup.exe</code>. L'installeur demande d'abord pour qui installer AniNim : <strong>pour moi</strong>, sans droits d'administrateur, ou <strong>pour tous les utilisateurs</strong>, dans <code>Program Files</code>, avec ces droits. Le second remplace l'AniNim installé juste pour toi, et chacun garde ses réglages. Dans les deux cas, AniNim s'ajoute au menu Démarrer et s'associe aux scènes. Il n'est pas signé, donc Windows peut afficher « éditeur inconnu ». Pour désinstaller, passe par les paramètres de Windows : tes scènes restent, et tes réglages aussi, sauf si tu demandes de les supprimer.</p>
 <p><strong>Mac et Linux (versions d'essai) :</strong> le stylet dessine, mais sa pression n'est pas encore lue.</p>
 <ul>
 <li><strong>Mac :</strong> ouvre <code>AniNim-…-mac.dmg</code> et glisse AniNim dans Applications. Au premier lancement, macOS bloque l'app : autorise-la dans Réglages Système &gt; Confidentialité et sécurité. Les raccourcis se font avec <code>⌘</code> au lieu de <code>Ctrl</code>, sauf ceux avec <code>Espace</code>. Les scènes s'ouvrent depuis AniNim, pas encore par un double-clic.</li>
@@ -427,16 +427,18 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 
 <h3 id="les-pinceaux">Les pinceaux</h3>
 <p>33 pinceaux sont fournis, en cinq catégories : Sketch / Pencil, Ink / Liner, Paint / Watercolor, Charcoal / Texture et Airbrush / Soft.</p>
-<figure><a href="doc-images/pinceaux.png"><img src="doc-images/pinceaux.png" width="790" height="258" alt="Le panneau Brushes dans ses trois vues" loading="lazy"></a><figcaption>Les trois vues du panneau : vignettes, liste fine, grands traits.</figcaption></figure>
+<figure><a href="doc-images/pinceaux.png"><img src="doc-images/pinceaux.png" width="682" height="363" alt="Le panneau Brushes, sur une famille puis sur les favoris" loading="lazy"></a><figcaption>Le panneau Brushes : la famille Ink, puis les favoris.</figcaption></figure>
 <ul>
-<li><strong>Trois vues</strong>, à droite de la recherche : vignettes, liste fine, grands traits.</li>
-<li>Les icônes sous la recherche filtrent par catégorie, ou les pinceaux importés.</li>
-<li><strong>Clic droit :</strong> Settings, Duplicate ou Delete.</li>
+<li><strong>À gauche :</strong> toutes les brushes, les favoris (<strong>Favourites</strong>), les huit dernières utilisées (<strong>Recent</strong>), puis chaque famille. <strong>Imported</strong> s'ajoute dès que tu as des brushes importées ou dupliquées.</li>
+<li><strong>Favoris :</strong> clique sur l'étoile, en haut à droite d'une brush, pour l'ajouter ou la retirer.</li>
+<li><strong>La recherche</strong> parcourt toutes les familles. Choisir une famille l'efface.</li>
+<li>Dans un panneau étroit, il ne reste que les icônes des familles.</li>
+<li><strong>Clic droit :</strong> Settings, favori, Duplicate ou Delete.</li>
 <li><strong>Réglages</strong>, en dix onglets : Stroke, Stabilize, Taper, Shape, Grain, Rendering, Wet mix, Color, Dynamics et Properties.</li>
 <li>Tes modifications sont enregistrées automatiquement, y compris sur les pinceaux fournis.</li>
 </ul>
 <figure><a href="doc-images/reglages-pinceau.png"><img src="doc-images/reglages-pinceau.png" width="436" height="797" alt="La fenêtre Brush Settings" loading="lazy"></a><figcaption>Les réglages d'un pinceau, ouverts sur l'onglet Stroke.</figcaption></figure>
-<p><strong>Importer</strong> des <code>.brush</code> et <code>.brushset</code> (Procreate) ou <code>.abr</code> (Photoshop) : <strong>Edit &gt; Preferences &gt; Drawing</strong>, ou en les déposant sur la fenêtre. À savoir :</p>
+<p><strong>Importer</strong> des <code>.brush</code> et <code>.brushset</code> (Procreate) ou <code>.abr</code> (Photoshop) : <strong>Import…</strong> en bas du panneau Brushes, <strong>Edit &gt; Preferences &gt; Drawing</strong>, ou en les déposant sur la fenêtre. À savoir :</p>
 <ul>
 <li>Les textures intégrées à Procreate ne sont pas dans les fichiers : AniNim les remplace par des textures proches.</li>
 <li>Le lissage est remis à 0 à l'import.</li>
@@ -1038,7 +1040,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <h3 id="tester">Tester</h3>
 <pre><code class="powershell">cargo test --release
 </code></pre>
-<p>Au 28 décembre : <strong>466 tests réussis, 0 échec, 10 ignorés</strong> (ils se lancent à la main). Ils simulent de vrais gestes, mais ne remplacent pas un essai avec une tablette et deux écrans.</p>
+<p>Au 28 décembre : <strong>470 tests réussis, 0 échec, 10 ignorés</strong> (ils se lancent à la main). Ils simulent de vrais gestes, mais ne remplacent pas un essai avec une tablette et deux écrans.</p>
 <p>Les tests enregistrent leurs réglages et leurs pinceaux dans un dossier temporaire (<code>%TEMP%\aninim-tests-…</code>), jamais dans <code>%APPDATA%\AniNim</code>. Un test le vérifie.</p>
 <p>Le test ignoré <code>shots</code> dessine l'interface hors écran et enregistre des images, pour vérifier un changement sans ouvrir l'application :</p>
 <pre><code class="powershell">$env:ANINIM_SHOTS = "$env:TEMP"; cargo test --release shots -- --ignored
@@ -1101,7 +1103,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <tr><td><strong>25 déc.</strong></td><td>0.2.3 : plage d'images des modificateurs. 0.2.4 : scènes Tahoma2D et OpenToonz. 0.2.7 : sauvegarde automatique. 0.2.8 : out of peg. <strong>0.2.9 : nouveau format des dessins</strong>, que les versions d'avant n'ouvrent pas. 0.2.10 : apparence des pies</td></tr>
 <tr><td><strong>26 déc.</strong></td><td>0.2.13 : le trait s'arrête au lever du stylet. 0.2.15 : copier et parenter les calques ; out of peg passe sur <code>Alt+Maj+P</code>. 0.2.16 : réglages d'onion skin. 0.2.17 : panneau Curve et modificateurs. 0.2.22 : tailles aimantées. 0.2.30 : plus de clé automatique par défaut. 0.2.31 : <code>Ctrl+R</code> répète, inverser les images passe sur <code>Ctrl+Maj+R</code>. 0.2.32 : thèmes</td></tr>
 <tr><td><strong>27 déc.</strong></td><td>0.2.35 : valeurs tapées après <code>G</code>, <code>R</code>, <code>S</code>. 0.2.37 : point d'ancrage de la sélection. <strong>0.2.38 : Merge à la place des Blend</strong>, fichiers non lus par les versions d'avant. 0.2.40 : groupes dans le compositeur. 0.2.41 et 0.2.42 : Smooth refait. 0.2.47 : une seule pipette. 0.2.48 à 0.2.50 : pages à renommer, masquer et déplacer. 0.2.54 : écran d'accueil refait. 0.2.55 : fenêtre d'export refaite, avec lecture</td></tr>
-<tr><td><strong>28 déc.</strong></td><td>0.2.57 : <code>Ctrl+Espace</code> pour tourner la vue, avec une rose des vents. 0.2.62 : versions d'essai pour Mac et Linux. 0.2.63 : son image par image</td></tr>
+<tr><td><strong>28 déc.</strong></td><td>0.2.57 : <code>Ctrl+Espace</code> pour tourner la vue, avec une rose des vents. 0.2.62 : versions d'essai pour Mac et Linux. 0.2.63 : son image par image. 0.2.64 : panneau Brushes avec familles, favoris et récents</td></tr>
 </tbody>
 </table></div>
 

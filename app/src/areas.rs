@@ -1237,7 +1237,8 @@ fn card_body(ui: &mut Ui, st: &mut Studio, s: Side, body: Rect) -> f32 {
     c.set_clip_rect(body.expand2(vec2(2.0, 0.0)).intersect(ui.clip_rect()));
     c.spacing_mut().item_spacing.y = 5.0;
     match s {
-        Side::Brushes => { st.as_shown(|st| brush_panel::ui(&mut c, st)); 0.0 }
+        // The rail of the families is painted up to the edges of the card.
+        Side::Brushes => { c.set_clip_rect(Rect::from_min_max(body.min - vec2(9.0, 5.0), body.max + vec2(9.0, 9.0)).intersect(ui.clip_rect())); st.as_shown(|st| brush_panel::ui(&mut c, st)); 0.0 }
         Side::Stage => { c.horizontal(|ui| panels::outliner_header(ui, st)); panels::outliner(&mut c, st); 0.0 }
         _ => {
             let out = egui::ScrollArea::vertical().id_salt(("scroll", s)).auto_shrink(false).show(&mut c, |ui| {

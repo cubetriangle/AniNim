@@ -176,8 +176,9 @@ pub struct Prefs {
     pub recent_grid: bool,
     /// The splash screen's size once resized: its width, and the height of its panes.
     pub welcome_size: Option<[f32; 2]>,
-    /// How the Brushes panel lays brushes out.
-    pub brush_view: crate::brush_panel::BrushView,
+    /// Favourite brushes, and the last used ones, the latest first (`brush_panel::key`).
+    pub brush_favourites: Vec<String>,
+    pub brush_recent: Vec<String>,
     /// Addons turned off, by identifier.
     pub addons_off: Vec<String>,
     /// Folders of the addons whose Python may run.
@@ -237,6 +238,8 @@ pub struct Prefs {
     /// The sound of a frame is heard when the playhead is moved onto it.
     pub scrub_sound: bool,
 }
+/// How many last used brushes are kept.
+pub const RECENT_BRUSHES: usize = 8;
 /// Onion skin tints of a new document.
 pub const ONION_TINTS: [[u8; 3]; 2] = [[230, 60, 60], [60, 190, 80]];
 pub fn default_groups() -> Vec<Group> {
@@ -247,7 +250,7 @@ impl Default for Prefs {
         Prefs {
             node_grid: false,
             version: VERSION, scale: 1.0, theme: Default::default(), accent: crate::theme::DEFAULT_ACCENT, labels: false, groups: default_groups(), pages: pages(), page: 0, cols: 0, node_tools: crate::node_editor::NodeTool::defaults(),
-            hidden_exposure: crate::timeline::EXPOSURE_OFF.iter().map(|s| s.to_string()).collect(), keys: Default::default(), preview: 300.0, layer_kind: crate::model::LevelKind::Raster, zoom_speed: 1.0, graph_zoom: [1.0, 1.0], timeline_pan: 1.0, recent: vec![], layers: 372.0, onion_new_layers: true, wintab: true, onion_tints: ONION_TINTS, peg: Default::default(), create_in_hold: false, auto_key: false, associate: true, scene_brushes: vec![], scene_erasers: vec![], eraser_brush: String::new(), size_marks: vec![], autosave: true, autosave_minutes: 2, scrub_sound: true, recent_grid: false, welcome_size: None, brush_view: crate::brush_panel::BrushView::Tiles, addons_off: vec![], addons_trusted: vec![], python: None, gpu_effects: true, fx_open: FxOpen::AsLeft, color_advanced: false, color_reference: true, pies: Default::default(), own_pies: vec![], gone_pies: vec![], pie_style: Default::default(), quick_mix: true, quick_blends: false,
+            hidden_exposure: crate::timeline::EXPOSURE_OFF.iter().map(|s| s.to_string()).collect(), keys: Default::default(), preview: 300.0, layer_kind: crate::model::LevelKind::Raster, zoom_speed: 1.0, graph_zoom: [1.0, 1.0], timeline_pan: 1.0, recent: vec![], layers: 372.0, onion_new_layers: true, wintab: true, onion_tints: ONION_TINTS, peg: Default::default(), create_in_hold: false, auto_key: false, associate: true, scene_brushes: vec![], scene_erasers: vec![], eraser_brush: String::new(), size_marks: vec![], autosave: true, autosave_minutes: 2, scrub_sound: true, recent_grid: false, welcome_size: None, brush_favourites: vec![], brush_recent: vec![], addons_off: vec![], addons_trusted: vec![], python: None, gpu_effects: true, fx_open: FxOpen::AsLeft, color_advanced: false, color_reference: true, pies: Default::default(), own_pies: vec![], gone_pies: vec![], pie_style: Default::default(), quick_mix: true, quick_blends: false,
         }
     }
 }

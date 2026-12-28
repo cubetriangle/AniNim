@@ -117,5 +117,7 @@ jobs:
           path: files
       - run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
-          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "AniNim $version" --generate-notes \
-            files/windows/* files/mac/* files/linux/*
+          url=$(gh release create "v$version" --draft --target "$GITHUB_SHA" --title "AniNim $version" --generate-notes \
+            files/windows/* files/mac/* files/linux/*)
+          # Only the owner of the project sees a draft: its link goes on the page of the run.
+          echo "Draft release, to look at and publish: [AniNim $version]($url)" >> "$GITHUB_STEP_SUMMARY"

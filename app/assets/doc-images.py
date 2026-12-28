@@ -10,8 +10,8 @@ for n,src,box in [('interface','doc-interface',None),('onion','doc-onion',(382,1
  ('animate','doc-animate',(360,148,1166,616)),('valeur-tapee','doc-typed',(640,240,1064,524)),('courbes-echelle','doc-scales-graph',(752,588,1494,944)),('cle-clic-droit','doc-key-right-compose',(420,90,820,500)),('ajouter-node','doc-add-compose',(350,58,1200,480)),('export','doc-export',(229,191,1271,759)),('preferences','doc-prefs',(374,137,1126,812)),
  ('raccourcis','doc-keys',(374,137,1126,812)),('editer-menus','doc-pies',(254,223,1230,735)),('apparence-menus','doc-pie-look',(254,223,1230,735)),('menu-icones','doc-icons-pie',(600,225,950,520)),('menu-addons','doc-menu',(2,8,462,232)),('recuperation','doc-recover',(474,344,1026,606))]:
     im=op(src); save(im.crop(box) if box else im,n)
-b=(10,374,260,632); im=Image.new('RGB',(250*3+40,258),(27,27,27))
-for i,n in enumerate(['tiles','list','large']): im.paste(op(n).crop(b),(i*270,0))
+b=(10,324,341,687); im=Image.new('RGB',(331*2+20,363),(27,27,27))
+for i,n in enumerate(['brushes-ink','brushes-stars']): im.paste(op(n).crop(b),(i*351,0))
 save(im,'pinceaux')
 a,b=op('doc-color-simple').crop((8,60,262,636)),op('doc-color-advanced').crop((8,60,262,636)); im=Image.new('RGB',(538,576),(27,27,27)); im.paste(a,(0,0)); im.paste(b,(284,0)); save(im,'couleurs')
 save(op('style-right').crop((8,60,330,412)),'styles')

@@ -339,22 +339,6 @@ pub fn choose<T: PartialEq + Copy>(ui: &mut Ui, v: &mut T, all: &[(T, &str, &str
     }
     new
 }
-/// A folding list with a thin title and nothing round it: room for the most contents.
-pub fn slim(ui: &mut Ui, label: &str, id: &str, f: impl FnOnce(&mut Ui)) {
-    ui.vertical(|ui| {
-        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
-        let id = ui.make_persistent_id(("slim", id));
-        let mut s = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::click());
-        let c = if resp.hovered() { theme::strong() } else { theme::soft() };
-        triangle(&ui.painter_at(r), pos2(r.min.x + 5.0, r.center().y), id, s.is_open(), c);
-        ui.painter_at(r).text(pos2(r.min.x + 13.0, r.center().y), Align2::LEFT_CENTER, label, FontId::proportional(11.0), c);
-        if resp.clicked() { s.toggle(ui) }
-        let open = s.is_open();
-        s.store(ui.ctx());
-        reveal(ui, id, open, |ui| { ui.spacing_mut().item_spacing.y = gap; f(ui) });
-    });
-}
 /// Sub-category, one indentation step deeper.
 pub fn sub(ui: &mut Ui, label: &str, f: impl FnOnce(&mut Ui)) { folding(ui, label, None, f) }
 

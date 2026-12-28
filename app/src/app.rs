@@ -207,6 +207,12 @@ impl Studio {
             self.rubber = i;
             self.prefs.eraser_brush = self.brushes.get(i).map_or(String::new(), |b| b.name.clone());
         } else { self.brush = i }
+        if let Some(k) = self.brushes.get(i).map(brush_panel::key) {
+            let l = &mut self.prefs.brush_recent;
+            l.retain(|x| *x != k);
+            l.insert(0, k);
+            l.truncate(crate::prefs::RECENT_BRUSHES);
+        }
         if !matches!(self.tool, Tool::Brush | Tool::Eraser | Tool::Geometric) { self.tool = Tool::Brush }
         self.settle_tool();
     }
@@ -4228,7 +4234,7 @@ mod tests {
         d.settle();
         assert!(d.st.brush_ui.window.is_none(), "a menu, not the window");
         let menu = d.b.ctx.memory(|m| m.layer_ids().filter(|l| l.order == egui::Order::Foreground).find_map(|l| m.area_rect(l.id))).expect("a menu opens");
-        assert!(menu.height() > 90.0 && menu.height() < 140.0, "a title and three lines: {menu:?}");
+        assert!(menu.height() > 118.0 && menu.height() < 168.0, "a title and four lines: {menu:?}");
         // Second line: Settings.
         let row = |k: f32| egui::pos2(menu.min.x + 40.0, menu.max.y - 6.0 - (3.0 - k) * 28.0 - 14.0);
         let n = d.st.brushes.len();

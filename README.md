@@ -13,7 +13,7 @@ AniNim is a 2D animation studio for Windows, with trial versions for Mac and Lin
 
 ## Try it
 
-Download the latest version from the [Releases](../../releases) page and run `AniNim-…-setup.exe`. It needs 64-bit Windows 10 or later, but no administrator rights. The installer is not signed, so Windows may warn about an unknown publisher. [ffmpeg](https://ffmpeg.org) is only needed for video, sound, JPEG and TIFF import, and for video and JPEG export.
+Download the latest version from the [Releases](../../releases) page and run `AniNim-…-setup.exe`. It needs 64-bit Windows 10 or later. Installed just for you, it needs no administrator rights; it can also be installed for all users. The installer is not signed, so Windows may warn about an unknown publisher. [ffmpeg](https://ffmpeg.org) is only needed for video, sound, JPEG and TIFF import, and for video and JPEG export.
 
 **Mac and Linux** versions are at a trial stage: the pen draws, but its pressure is not read yet.
 

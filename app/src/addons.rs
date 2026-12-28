@@ -997,8 +997,14 @@ mod shots {
             st.addons.python = Some("C:/Python/python.exe".into());
             st
         };
-        use crate::brush_panel::BrushView::*;
-        for (v, n) in [(Tiles, "tiles"), (List, "list"), (Large, "large")] { let mut st = fresh(); st.prefs.brush_view = v; shot(n, &mut st, None) }
+        use crate::brush_panel::Only::*;
+        for (v, n) in [(All, "brushes-all"), (Builtin(1), "brushes-ink"), (Favourites, "brushes-stars")] {
+            let mut st = fresh();
+            st.brush_ui.only = v;
+            st.prefs.brush_favourites = [0, 6, 9, 16, 21, 28].iter().map(|i| crate::brush_panel::key(&st.brushes[*i])).collect();
+            st.prefs.pages = crate::prefs::Prefs::default().pages;
+            shot(n, &mut st, None)
+        }
         let mut st = fresh();
         (st.show_prefs, st.addons.manage) = (true, true);
         shot("manage", &mut st, None);
