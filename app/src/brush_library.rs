@@ -247,7 +247,7 @@ fn store_json(all: &[Brush]) -> Result<String, String> {
     serde_json::to_string(&doc).map_err(|e| e.to_string())
 }
 pub fn save(all: &[Brush]) -> Result<(), String> {
-    let p = store().ok_or("no APPDATA folder")?;
+    let p = store().ok_or("no settings folder")?;
     let text = store_json(all)?;
     std::fs::create_dir_all(p.parent().unwrap_or(&p)).map_err(|e| e.to_string())?;
     // Written beside, then moved over: a crash mid-write never loses the brushes.

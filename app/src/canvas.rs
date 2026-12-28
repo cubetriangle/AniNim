@@ -510,7 +510,7 @@ fn canvas_menu(ui: &Ui, st: &mut Studio) {
     let area = egui::Area::new(egui::Id::new("canvas menu")).order(egui::Order::Foreground).fixed_pos(at).constrain(true).show(ui.ctx(), |ui| {
         egui::Frame::menu(ui.style()).show(ui, |ui| {
             ui.set_min_width(220.0);
-            let item = |ui: &mut Ui, i: &icons::Icon, t: &str, k: &str| ui.add(icons::button(ui, i, t).shortcut_text(k).frame(false).min_size(vec2(220.0, 24.0))).clicked();
+            let item = |ui: &mut Ui, i: &icons::Icon, t: &str, k: &str| ui.add(icons::button(ui, i, t).shortcut_text(crate::shortcuts::shown(k)).frame(false).min_size(vec2(220.0, 24.0))).clicked();
             let mut go = |hit: bool, f: &mut dyn FnMut(&mut Studio), st: &mut Studio| if hit { f(st); close = true };
             go(item(ui, &ic::LOOP_BACK, "Undo", "Ctrl Z"), &mut |st| st.undo(), st);
             go(item(ui, &ic::LOOP_FORWARDS, "Redo", "Ctrl Shift Z"), &mut |st| st.redo(), st);
@@ -1325,7 +1325,7 @@ pub fn target_for_test(st: &mut Studio, frame: usize) -> bool { st.frame = frame
 
 fn input(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, rect: Rect, screen: Mat) {
     if let Some(pos) = resp.hover_pos() {
-        let (scroll, pinch, ctrl) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.modifiers.ctrl));
+        let (scroll, pinch, ctrl) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.modifiers.command));
         let speed = st.prefs.zoom_speed;
         let k = if pinch != 1.0 { pinch.powf(speed) } else if !ctrl { (scroll * 0.003 * speed).exp() } else { 1.0 };
         if k != 1.0 {
@@ -1660,7 +1660,7 @@ fn begin(ui: &Ui, st: &mut Studio, start: Pos2, primary: bool, screen: Mat, loca
         i.key_down(Key::Space), i.modifiers.alt, i.modifiers.ctrl, i.modifiers.shift, i.pointer.button_down(PointerButton::Middle),
         i.pointer.button_double_clicked(PointerButton::Primary),
     ));
-    if middle && ctrl { st.view.act = Some(Action::ZoomAt(start)); return }
+    if middle && (ctrl || ui.input(|i| i.modifiers.command)) { st.view.act = Some(Action::ZoomAt(start)); return }
     if space && ctrl && !alt && !shift { st.view.act = Some(Action::Rotate); return }
     if middle || space || st.tool == Tool::Hand { st.view.act = Some(Action::Pan); return }
     if !primary { return }

@@ -139,11 +139,11 @@ fn tiles(ui: &mut Ui, st: &mut Studio, list: &[usize], panning: bool) {
                 let t = thumb(ui.ctx(), st, *i, TILE);
                 let p = ui.painter_at(r);
                 // The stroke fills the width of the tile, or its height, and never stretches.
-                let area = Rect::from_min_max(r.min + vec2(3.0, 2.0), pos2(r.max.x - 3.0, r.max.y - 13.0));
+                let area = Rect::from_min_max(r.min + vec2(3.0, 2.0), pos2(r.max.x - 3.0, r.max.y - 11.0));
                 let z = (area.width() / TILE[0] as f32).max(area.height() / TILE[1] as f32).min(0.55);
                 let img = Rect::from_center_size(area.center(), vec2(TILE[0] as f32, TILE[1] as f32) * z);
                 p.with_clip_rect(area.intersect(p.clip_rect())).image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), theme::stroke(on));
-                let g = one_line(ui, &st.brushes[*i].name, 9.5, r.width() - 6.0);
+                let g = one_line(ui, &st.brushes[*i].name, 8.0, r.width() - 6.0);
                 p.galley(pos2(r.center().x - g.size().x / 2.0, r.max.y - 2.0 - g.size().y), g, theme::over(on));
             });
         }
@@ -161,11 +161,11 @@ fn lines(ui: &mut Ui, st: &mut Studio, list: &[usize], h: f32, panning: bool) {
             let t = thumb(ui.ctx(), st, *i, LINE);
             let p = ui.painter_at(r);
             let (ih, z) = (r.height() - if thin { 4.0 } else { 8.0 }, (r.height() - if thin { 4.0 } else { 8.0 }) / LINE[1] as f32);
-            let left = if thin { (r.width() * 0.52).max(r.width() - 8.0 - LINE[0] as f32 * z) } else { 84.0 };
+            let left = if thin { (r.width() * 0.52).max(r.width() - 8.0 - LINE[0] as f32 * z) } else { 74.0 };
             let img = Rect::from_min_size(pos2(r.min.x + left, r.center().y - ih / 2.0), vec2((LINE[0] as f32 * z).min(r.width() - left - 8.0), ih));
             if img.width() > 8.0 { p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(img.width() / (LINE[0] as f32 * z), 1.0)), theme::stroke(on)); }
             let g = if thin { one_line(ui, &st.brushes[*i].name, 11.5, left - 14.0) }
-                else { ui.fonts(|f| f.layout(st.brushes[*i].name.clone(), egui::FontId::proportional(12.0), Color32::PLACEHOLDER, 72.0)) };
+                else { ui.fonts(|f| f.layout(st.brushes[*i].name.clone(), egui::FontId::proportional(10.0), Color32::PLACEHOLDER, 60.0)) };
             p.galley(pos2(r.min.x + if thin { 8.0 } else { 12.0 }, r.center().y - g.size().y / 2.0), g, theme::over(on));
         });
     }

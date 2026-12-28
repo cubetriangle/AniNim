@@ -845,6 +845,7 @@ impl eframe::App for App {
         // Its tilt, from either; a pen of Windows Ink without any says so.
         let lean = self.tablet.lean();
         if let Some(t) = crate::tablet::ink().or(lean.map(Some)) { self.st.view.tilt = t }
+        if cfg!(target_os = "macos") && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Q)) { ctx.send_viewport_cmd(egui::ViewportCommand::Close) }
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.st.guard(Then::Quit);
@@ -887,6 +888,7 @@ impl eframe::App for App {
         crate::pies::window(ctx, &mut self.st);
         crate::pies::follow(ctx, &mut self.st, &mut self.ws);
         crate::shortcuts::handle(ctx, &mut self.st, &mut self.ws, &mut self.tap);
+        self.sound.scrub(ctx, &self.st.project, self.st.frame, self.st.playing, self.st.prefs.scrub_sound);
         self.clipboard(ctx);
         let st = &self.st;
         let busy = ctx.input(|i| i.pointer.any_down()) || st.view.busy() || st.curves.busy() || st.nodes.busy() || ctx.wants_keyboard_input();
@@ -5177,7 +5179,7 @@ mod tests {
         let (mut st, mut b) = view(LevelKind::Raster, Tool::Brush);
         let z0 = st.view.zoom;
         let at = egui::pos2(at(100.0, 50.0).0, at(100.0, 50.0).1);
-        b.middle(&mut st, Editor::Viewport, at, &right, Modifiers::CTRL);
+        b.middle(&mut st, Editor::Viewport, at, &right, CTRL);
         let z1 = st.view.zoom;
         assert!(z1 > z0 * 1.3, "right zooms in: {z0} → {z1}");
         assert!(st.project.drawing(0, 0).is_none(), "nothing is drawn");
@@ -5186,7 +5188,7 @@ mod tests {
         let before = (at - rect_c) / z0;
         let after = (at - rect_c - st.view.pan) / z1;
         assert!((before - after).length() < 0.5, "{before:?} {after:?}");
-        b.middle(&mut st, Editor::Viewport, at, &[egui::vec2(0.0, 10.0); 8], Modifiers::CTRL);
+        b.middle(&mut st, Editor::Viewport, at, &[egui::vec2(0.0, 10.0); 8], CTRL);
         assert!(st.view.zoom < z1, "down zooms out");
         let (z, pan) = (st.view.zoom, st.view.pan);
         b.middle(&mut st, Editor::Viewport, at, &right, Modifiers::NONE);
@@ -5194,7 +5196,7 @@ mod tests {
         // The sensitivity scales it.
         let (mut slow, mut b2) = view(LevelKind::Raster, Tool::Brush);
         slow.prefs.zoom_speed = 0.25;
-        b2.middle(&mut slow, Editor::Viewport, at, &right, Modifiers::CTRL);
+        b2.middle(&mut slow, Editor::Viewport, at, &right, CTRL);
         assert!(slow.view.zoom > z0 && slow.view.zoom < z1, "{}", slow.view.zoom);
 
         // Graph editor: sideways the frames only, up and down the values only.
@@ -5203,14 +5205,14 @@ mod tests {
         b.frame(&mut st, Editor::Graph, vec![]);
         let g = egui::pos2(700.0, 400.0);
         let (c0, s0) = st.curves.view();
-        b.middle(&mut st, Editor::Graph, g, &right, Modifiers::CTRL);
+        b.middle(&mut st, Editor::Graph, g, &right, CTRL);
         let (_, s1) = st.curves.view();
         assert!(s1.0 > s0.0 * 1.3 && (s1.1 - s0.1).abs() < 1e-6, "frames zoom: {s0:?} → {s1:?}");
-        b.middle(&mut st, Editor::Graph, g, &up, Modifiers::CTRL);
+        b.middle(&mut st, Editor::Graph, g, &up, CTRL);
         let (_, s2) = st.curves.view();
         assert!(s2.1 > s1.1 * 1.3 && (s2.0 - s1.0).abs() < 1e-6, "values zoom: {s1:?} → {s2:?}");
         st.prefs.graph_zoom = [1.0, 0.2];
-        b.middle(&mut st, Editor::Graph, g, &up, Modifiers::CTRL);
+        b.middle(&mut st, Editor::Graph, g, &up, CTRL);
         let (_, s3) = st.curves.view();
         assert!(s3.1 / s2.1 < s2.1 / s1.1, "the value speed is its own");
         let (c, s) = st.curves.view();
@@ -5223,14 +5225,14 @@ mod tests {
         b.frame(&mut st, Editor::Nodes, vec![]);
         let n = egui::pos2(600.0, 400.0);
         let (_, nz0) = st.nodes.view();
-        b.middle(&mut st, Editor::Nodes, n, &right, Modifiers::CTRL);
+        b.middle(&mut st, Editor::Nodes, n, &right, CTRL);
         let (np, nz1) = st.nodes.view();
         assert!(nz1 > nz0 * 1.2, "{nz0} → {nz1}");
         b.middle(&mut st, Editor::Nodes, n, &right, Modifiers::NONE);
         assert!(st.nodes.view().1 == nz1 && st.nodes.view().0 != np, "without Ctrl it pans");
 
         // Timeline: the middle button pans, with Ctrl it zooms, and nothing else moves.
-        for mods in [Modifiers::NONE, Modifiers::CTRL] {
+        for mods in [Modifiers::NONE, CTRL] {
             let mut st = demo();
             let mut b = Bench::new();
             for _ in 0..3 { b.frame(&mut st, Editor::Timeline, vec![]) }
@@ -5260,23 +5262,23 @@ mod tests {
         assert!(f0 > 5 && g0 > f0, "{f0} {g0}");
         // In: the frame under the pointer stays there, the others spread.
         let cells = st.project.columns.iter().map(|c| c.cells.clone()).collect::<Vec<_>>();
-        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(10.0, 0.0); 12], Modifiers::CTRL);
+        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(10.0, 0.0); 12], CTRL);
         let w1 = st.sheet.cell_w;
         assert!(w1 > 16.0 * 1.6, "{w1}");
         let (f1, g1) = (under(&mut b, &mut st, x), under(&mut b, &mut st, far));
         assert!((f1 - f0).abs() <= 1 && g1 < g0, "{f0} → {f1}, {g0} → {g1}");
         // Out again, downwards, from the numbers.
-        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 10.0), &[egui::vec2(0.0, 10.0); 12], Modifiers::CTRL);
+        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 10.0), &[egui::vec2(0.0, 10.0); 12], CTRL);
         assert!((st.sheet.cell_w - 16.0).abs() < 0.1, "{}", st.sheet.cell_w);
         assert!((under(&mut b, &mut st, x) - f0).abs() <= 1);
         // Far along the sheet, and down to the smallest frames: still in place, never past the limits.
         for _ in 0..4 { b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(-60.0, 0.0); 9], Modifiers::NONE) }
         let f2 = under(&mut b, &mut st, x);
         assert!(f2 > f0 + 50, "{f2}");
-        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(-30.0, 0.0); 12], Modifiers::CTRL);
+        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(-30.0, 0.0); 12], CTRL);
         assert_eq!(st.sheet.cell_w, crate::timeline::MIN_CELL);
         assert!((under(&mut b, &mut st, x) - f2).abs() <= 1);
-        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(60.0, 0.0); 12], Modifiers::CTRL);
+        b.middle(&mut st, Editor::Timeline, egui::pos2(x, 90.0), &[egui::vec2(60.0, 0.0); 12], CTRL);
         assert_eq!(st.sheet.cell_w, 96.0);
         assert!((under(&mut b, &mut st, x) - f2).abs() <= 1);
         // Without Ctrl it pans as before.

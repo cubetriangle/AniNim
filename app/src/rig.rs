@@ -131,6 +131,16 @@ pub const FONTS: [(&str, &str); 8] = [
     ("Inter", ""), ("Arial", "arial.ttf"), ("Arial Bold", "arialbd.ttf"), ("Times New Roman", "times.ttf"), ("Georgia", "georgia.ttf"),
     ("Verdana", "verdana.ttf"), ("Courier New", "cour.ttf"), ("Comic Sans MS", "comic.ttf"),
 ];
+/// Where the file of a font may be. Linux often has the Liberation fonts, of the same widths, in
+/// place of Arial, Times New Roman and Courier New.
+fn font_files(name: &str, file: &str) -> Vec<String> {
+    if cfg!(windows) { return vec![format!("C:/Windows/Fonts/{file}")] }
+    if cfg!(target_os = "macos") { return ["/System/Library/Fonts/Supplemental", "/Library/Fonts"].iter().map(|d| format!("{d}/{name}.ttf")).collect() }
+    let mut v = vec![format!("/usr/share/fonts/truetype/msttcorefonts/{file}")];
+    let like = match name { "Arial" => "Sans-Regular", "Arial Bold" => "Sans-Bold", "Times New Roman" => "Serif-Regular", "Courier New" => "Mono-Regular", _ => return v };
+    v.extend(["truetype/liberation", "truetype/liberation2", "liberation", "liberation-fonts", "TTF"].iter().map(|d| format!("/usr/share/fonts/{d}/Liberation{like}.ttf")));
+    v
+}
 /// Each font is read once; the Type tool lays text out at every frame while typing.
 fn font_data(i: usize) -> std::sync::Arc<Vec<u8>> {
     use std::sync::{Arc, Mutex, OnceLock};
@@ -139,7 +149,7 @@ fn font_data(i: usize) -> std::sync::Arc<Vec<u8>> {
     let slot = i.min(FONTS.len());
     c[slot].get_or_insert_with(|| {
         let f = FONTS.get(i).map_or("", |f| f.1);
-        let disk = (!f.is_empty()).then(|| std::fs::read(format!("C:/Windows/Fonts/{f}")).ok()).flatten();
+        let disk = (!f.is_empty()).then(|| font_files(FONTS[i].0, f).iter().find_map(|p| std::fs::read(p).ok())).flatten();
         Arc::new(disk.unwrap_or_else(|| include_bytes!("../assets/fonts/Inter.ttf").to_vec()))
     }).clone()
 }

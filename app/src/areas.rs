@@ -873,8 +873,8 @@ impl Workspace {
             if let Some(b) = sc::capture(ui.ctx()) {
                 if let Some(b) = b {
                     st.status = match st.prefs.keys.set(d, Some(b)) {
-                        Some(o) => format!("{} is now {}. {o} has no shortcut any more.", d.name, b.text()),
-                        None => format!("{} is now {}.", d.name, b.text()),
+                        Some(o) => format!("{} is now {}. {o} has no shortcut any more.", d.name, b.label()),
+                        None => format!("{} is now {}.", d.name, b.label()),
                     };
                 }
                 self.capture = None;
@@ -901,7 +901,7 @@ impl Workspace {
                             if let Some(o) = st.prefs.keys.reset(d) { st.status = format!("{o} has no shortcut any more.") }
                         });
                         let wait = self.capture.as_deref() == Some(&d.id);
-                        let t = if wait { "Press keys…".into() } else { st.prefs.keys.get(d).map_or("None".into(), |b| b.text()) };
+                        let t = if wait { "Press keys…".into() } else { st.prefs.keys.get(d).map_or("None".into(), |b| b.label()) };
                         let b = egui::Button::new(t).min_size(vec2(150.0, 22.0)).fill(if wait { theme::accent() } else { theme::widget() });
                         if ui.add(b).clicked() { self.capture = if wait { None } else { Some(d.id.clone()) } }
                     }));
@@ -944,6 +944,8 @@ fn drawing_tab(ui: &mut Ui, st: &mut Studio) {
     widgets::group(ui, "Animation", |ui| {
         widgets::check(ui, &mut st.prefs.auto_key, "Add keyframes automatically");
         widgets::note(ui, "When this is off, changing a value never adds a keyframe: right click it, then Insert keyframe. The round button beside the playback controls switches it too.");
+        widgets::check(ui, &mut st.prefs.scrub_sound, "Play the sound when changing frame");
+        widgets::note(ui, "Each frame you move to is heard, with the arrows or by dragging the playhead. Muted sounds stay silent.");
     });
     widgets::group(ui, "Color panel", |ui| {
         widgets::row(ui, "Tools shown", None, |ui| widgets::choose(ui, &mut st.prefs.color_advanced, &[
@@ -1014,6 +1016,10 @@ fn system_tab(ui: &mut Ui, st: &mut Studio) {
         crate::gpu_fx::set_enabled(st.prefs.gpu_effects);
         widgets::note(ui, if card { "The graphics card works blurs, glows and colour effects out many times faster. Both give the same picture." } else { "No graphics card the effects can use here: they are worked out on the processor." });
     });
+    if !cfg!(windows) {
+        widgets::group(ui, "Pen tablet", |ui| widgets::note(ui, "Pen pressure is only read on Windows for now: here, the pen draws like a mouse."));
+        return;
+    }
     widgets::group(ui, "Pen tablet", |ui| {
         widgets::check(ui, &mut st.prefs.wintab, "Read pen pressure through Wintab");
         widgets::note(ui, "For tablets whose driver has Windows Ink turned off (Wacom, Huion, XP-Pen…). Windows Ink pressure is used first when the pen sends it.");
@@ -1278,7 +1284,7 @@ fn preview(ctx: &egui::Context, st: &mut Studio, p: &Plan) {
         }
         if resp.double_clicked() { st.nodes.close = (1.0, pos2(0.5, 0.5)) }
         if resp.dragged() {
-            let (d, ctrl) = (resp.drag_delta(), ui.input(|i| i.modifiers.ctrl));
+            let (d, ctrl) = (resp.drag_delta(), ui.input(|i| i.modifiers.command));
             if ctrl {
                 // About the point where the drag began, as in the viewer.
                 let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(q.center());

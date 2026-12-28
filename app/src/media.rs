@@ -7,7 +7,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
 type Res<T> = Result<T, String>;
@@ -56,10 +58,13 @@ impl Clip {
 // ---------------------------------------------------------------- ffmpeg
 
 pub(crate) fn tool(name: &str) -> Command {
-    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join(format!("{name}.exe"))));
-    let usual = PathBuf::from(format!("C:/Program Files/ffmpeg/bin/{name}.exe"));
-    let in_path = std::env::var_os("PATH").is_some_and(|v| std::env::split_paths(&v).any(|d| d.join(format!("{name}.exe")).exists()));
-    let exe = match beside.filter(|b| b.exists()) { Some(b) => b, None if !in_path && usual.exists() => usual, None => name.into() };
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join(&file)));
+    // An app started from the Finder has a short PATH, without the folders of Homebrew.
+    const USUAL: &[&str] = if cfg!(windows) { &["C:/Program Files/ffmpeg/bin"] } else { &["/opt/homebrew/bin", "/usr/local/bin"] };
+    let usual = USUAL.iter().map(|d| Path::new(d).join(&file)).find(|p| p.exists());
+    let in_path = std::env::var_os("PATH").is_some_and(|v| std::env::split_paths(&v).any(|d| d.join(&file).exists()));
+    let exe = match beside.filter(|b| b.exists()) { Some(b) => b, None if !in_path => usual.unwrap_or_else(|| name.into()), None => name.into() };
     let mut c = Command::new(exe);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -354,10 +359,62 @@ pub fn write_wav(path: &Path, data: &[i16]) -> Res<()> {
     std::fs::write(path, f).map_err(err)
 }
 
+/// The sound of one frame, its ends softened so that they do not click. None when it is silent.
+fn one_frame(p: &Project, frame: usize, get: impl Fn(&Path) -> Option<Arc<Pcm>>) -> Option<Vec<i16>> {
+    const FADE: usize = RATE / 500;
+    let mut d = mix(p, frame, frame, get);
+    if d.iter().all(|s| *s == 0) { return None }
+    let n = d.len() / 2;
+    for (i, s) in d.iter_mut().enumerate() {
+        let k = (i / 2).min(n - 1 - i / 2);
+        if k < FADE { *s = (*s as i32 * k as i32 / FADE as i32) as i16 }
+    }
+    Some(d)
+}
+/// Plays short sounds one after the other, away from the interface: opening the sound device takes
+/// a moment. When they come faster than they play, only the latest is kept.
+fn bit_player() -> Sender<Vec<i16>> {
+    /// The device can be late: a sound is let go only this long after its end.
+    const TAIL: Duration = Duration::from_millis(300);
+    let (tx, rx) = channel::<Vec<i16>>();
+    std::thread::spawn(move || {
+        let mut out: Vec<(Output, Instant)> = vec![];
+        loop {
+            let next = if out.is_empty() { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { rx.recv_timeout(TAIL) };
+            out.retain(|(_, end)| *end > Instant::now());
+            match next {
+                Ok(b) => {
+                    let b = rx.try_iter().last().unwrap_or(b);
+                    let long = Duration::from_secs_f64(b.len() as f64 / 2.0 / RATE as f64);
+                    if let Some(o) = Output::play(b) { out.push((o, Instant::now() + long + TAIL)) }
+                    std::thread::sleep(long);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    });
+    tx
+}
+
 /// Sound following the playback of the document.
 #[derive(Default)]
-pub struct Playback { out: Option<(Output, usize, f64, f32)> }
+pub struct Playback {
+    out: Option<(Output, usize, f64, f32)>,
+    /// Frame shown at the last update, and whether the document was playing.
+    at: Option<(usize, bool)>,
+    /// Where the sound of single frames is sent to be played.
+    bits: Option<Sender<Vec<i16>>>,
+}
 impl Playback {
+    /// Called every frame, once the interface has moved the playhead: plays the sound of the frame
+    /// reached by hand, if `on`.
+    pub fn scrub(&mut self, ctx: &egui::Context, p: &Project, frame: usize, playing: bool, on: bool) {
+        let before = self.at.replace((frame, playing));
+        if !on || playing || before.is_none_or(|(f, played)| played || f == frame) { return }
+        let Some(b) = one_frame(p, frame, |f| pcm(f, ctx)) else { return };
+        let _ = self.bits.get_or_insert_with(bit_player).send(b);
+    }
     /// Called every frame: starts, stops and catches up after a jump or a loop.
     pub fn follow(&mut self, ctx: &egui::Context, p: &Project, frame: usize, playing: bool, forward: bool) {
         if !playing || !forward || p.sounds.iter().all(|s| s.muted) { self.out = None; return }
@@ -401,8 +458,97 @@ mod device {
         }
     }
 }
-#[cfg(not(windows))]
-mod device { pub struct Output; impl Output { pub fn play(_: Vec<i16>) -> Option<Output> { None } } }
+#[cfg(target_os = "linux")]
+mod device {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::SampleFormat as F;
+    /// A stream on the default sound device. Dropping it stops the sound.
+    pub struct Output { _stream: cpal::Stream }
+    /// The sound at a rate of its own, `step` samples of it for each one of the device.
+    pub(super) struct Reader { pub data: Vec<i16>, pub at: f64, pub step: f64 }
+    impl Reader {
+        pub fn next(&mut self) -> [f32; 2] {
+            let (i, t) = (self.at as usize, self.at.fract() as f32);
+            self.at += self.step;
+            let s = |k: usize| self.data.get(k).map_or(0.0, |v| *v as f32 / 32768.0);
+            [0, 1].map(|c| { let a = s(i * 2 + c); a + (s(i * 2 + 2 + c) - a) * t })
+        }
+    }
+    fn open<T: cpal::SizedSample + cpal::FromSample<f32>>(d: &cpal::Device, c: cpal::StreamConfig, mut r: Reader) -> Option<cpal::Stream> {
+        let n = c.channels as usize;
+        let fill = move |out: &mut [T], _: &cpal::OutputCallbackInfo| for frame in out.chunks_mut(n) {
+            let [a, b] = r.next();
+            // Alone, one speaker gets both sides; those after the first two stay quiet.
+            for (i, x) in frame.iter_mut().enumerate() { *x = T::from_sample(match i { 0 if n == 1 => (a + b) / 2.0, 0 => a, 1 => b, _ => 0.0 }) }
+        };
+        d.build_output_stream(&c, fill, |_| {}, None).ok()
+    }
+    impl Output {
+        pub fn play(data: Vec<i16>) -> Option<Output> {
+            if data.is_empty() { return None }
+            let d = cpal::default_host().default_output_device()?;
+            let c = d.default_output_config().ok()?;
+            let (kind, c) = (c.sample_format(), c.config());
+            if c.channels == 0 { return None }
+            let r = Reader { data, at: 0.0, step: super::RATE as f64 / c.sample_rate as f64 };
+            let stream = match kind { F::F32 => open::<f32>(&d, c, r), F::I16 => open::<i16>(&d, c, r), F::I32 => open::<i32>(&d, c, r), F::U8 => open::<u8>(&d, c, r), _ => None }?;
+            stream.play().ok()?;
+            Some(Output { _stream: stream })
+        }
+    }
+}
+#[cfg(target_os = "macos")]
+mod device {
+    use std::ffi::c_void;
+    type Queue = *mut c_void;
+    /// AudioStreamBasicDescription.
+    #[repr(C)]
+    struct Format { rate: f64, id: u32, flags: u32, packet_bytes: u32, packet_frames: u32, frame_bytes: u32, channels: u32, bits: u32, reserved: u32 }
+    /// AudioQueueBuffer.
+    #[repr(C)]
+    struct Buffer { capacity: u32, data: *mut c_void, size: u32, user: *mut c_void, packets_most: u32, packets: *mut c_void, packets_now: u32 }
+    #[link(name = "AudioToolbox", kind = "framework")]
+    extern "C" {
+        fn AudioQueueNewOutput(f: *const Format, done: extern "C" fn(*mut c_void, Queue, *mut Buffer), user: *mut c_void, run_loop: *const c_void, mode: *const c_void, flags: u32, out: *mut Queue) -> i32;
+        fn AudioQueueAllocateBuffer(q: Queue, bytes: u32, out: *mut *mut Buffer) -> i32;
+        fn AudioQueueEnqueueBuffer(q: Queue, b: *mut Buffer, packets: u32, descriptions: *const c_void) -> i32;
+        fn AudioQueueStart(q: Queue, at: *const c_void) -> i32;
+        fn AudioQueueDispose(q: Queue, now: u8) -> i32;
+    }
+    extern "C" fn done(_: *mut c_void, _: Queue, _: *mut Buffer) {}
+    /// The whole sound queued on the default sound device, which every macOS has done since 10.5.
+    /// Dropping it stops the sound.
+    pub struct Output { q: Queue }
+    impl Output {
+        pub fn play(data: Vec<i16>) -> Option<Output> {
+            if data.is_empty() { return None }
+            // 'lpcm', signed whole numbers, packed.
+            let f = Format { rate: super::RATE as f64, id: 0x6c70_636d, flags: 4 | 8, packet_bytes: 4, packet_frames: 1, frame_bytes: 4, channels: 2, bits: 16, reserved: 0 };
+            let mut q: Queue = std::ptr::null_mut();
+            // SAFETY: the format lives through the call, and `done` touches nothing.
+            if unsafe { AudioQueueNewOutput(&f, done, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 0, &mut q) } != 0 { return None }
+            // From here on, dropping it frees the queue and its buffers.
+            let out = Output { q };
+            for second in data.chunks(super::RATE as usize * 2) {
+                let bytes = std::mem::size_of_val(second);
+                let mut b: *mut Buffer = std::ptr::null_mut();
+                // SAFETY: the queue gives a buffer of at least `bytes`, filled before it is queued.
+                unsafe {
+                    if AudioQueueAllocateBuffer(q, bytes as u32, &mut b) != 0 { return None }
+                    std::ptr::copy_nonoverlapping(second.as_ptr().cast::<u8>(), (*b).data.cast::<u8>(), bytes);
+                    (*b).size = bytes as u32;
+                    if AudioQueueEnqueueBuffer(q, b, 0, std::ptr::null()) != 0 { return None }
+                }
+            }
+            // SAFETY: the queue was opened above.
+            (unsafe { AudioQueueStart(q, std::ptr::null()) } == 0).then_some(out)
+        }
+    }
+    impl Drop for Output {
+        // SAFETY: the queue was opened by `play` and is closed only here.
+        fn drop(&mut self) { unsafe { AudioQueueDispose(self.q, 1); } }
+    }
+}
 use device::Output;
 
 /// Files referred to by a scene that moved are looked for next to it. Returns what is still missing.
@@ -419,6 +565,13 @@ pub fn relocate(p: &mut Project, scene: &Path) -> BTreeSet<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sound_keeps_its_pace_on_a_device_of_another_rate() {
+        let mut r = device::Reader { data: vec![0, 100, 200, 300, 400, 500], at: 0.0, step: 0.5 };
+        let l: Vec<[i32; 2]> = (0..8).map(|_| r.next().map(|v| (v * 32768.0).round() as i32)).collect();
+        assert_eq!(l, [[0, 100], [100, 200], [200, 300], [300, 400], [400, 500], [200, 250], [0, 0], [0, 0]]);
+    }
     fn dir(n: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("t2rs-media-{n}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -511,6 +664,28 @@ mod tests {
     #[test]
     #[ignore]
     fn the_sound_device_opens() { assert!(Output::play(vec![0; RATE / 5]).is_some()) }
+    #[test]
+    fn a_frame_reached_by_hand_is_heard() {
+        let ctx = egui::Context::default();
+        let mut p = project();
+        // Heard from frame 2 to frame 6, at 10 images per second.
+        let path = PathBuf::from("Z:/scrub.wav");
+        lock(sounds()).insert(path.clone(), State::Ready(Arc::new(Pcm { data: vec![8000; RATE], peaks: vec![] })));
+        p.add_sound("s", path, 2, 0.5);
+        let (tx, rx) = channel();
+        let mut b = Playback { bits: Some(tx), ..Default::default() };
+        let mut go = |p: &Project, f: usize, playing: bool, on: bool| { b.scrub(&ctx, p, f, playing, on); rx.try_iter().last() };
+        assert!(go(&p, 3, false, true).is_none(), "nothing at launch");
+        let s = go(&p, 4, false, true).expect("the next frame");
+        assert_eq!((s.len(), s[0], s[RATE / 10], s[s.len() - 1]), (RATE / 10 * 2, 0, 8000, 0), "one frame long, soft at both ends");
+        assert!(go(&p, 4, false, true).is_none(), "once only");
+        assert!(go(&p, 3, false, true).is_some(), "and backwards");
+        assert!(go(&p, 0, false, true).is_none(), "silent before the sound starts");
+        assert!(go(&p, 5, false, false).is_none() && go(&p, 5, false, true).is_none(), "switched off");
+        assert!(go(&p, 6, true, true).is_none() && go(&p, 7, false, true).is_none(), "not while playing, nor on stopping");
+        p.sounds[0].muted = true;
+        assert!(go(&p, 4, false, true).is_none(), "a muted track");
+    }
     #[test]
     fn moved_files_are_found_next_to_the_scene() {
         let d = dir("move");

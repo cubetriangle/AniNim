@@ -720,7 +720,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
         i.modifiers, i.pointer.latest_pos().unwrap_or(m.r.center()), i.pointer.button_pressed(PointerButton::Primary),
         i.pointer.button_pressed(PointerButton::Middle),
     ));
-    let snap = st.curves.snap != mods.ctrl;
+    let snap = st.curves.snap != mods.command;
     if resp.hovered() {
         let (s, z) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
         let [sx, sy] = st.prefs.graph_zoom;
@@ -749,7 +749,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
         return;
     }
     if resp.hovered() && middle {
-        st.curves.drag = Some(if mods.ctrl { Drag::Zoom { at: pointer, f: m.f(pointer.x), v: m.v(pointer.y) } } else { Drag::Pan });
+        st.curves.drag = Some(if mods.command { Drag::Zoom { at: pointer, f: m.f(pointer.x), v: m.v(pointer.y) } } else { Drag::Pan });
     }
     if resp.is_pointer_button_down_on() && primary {
         if ruler.contains(pointer) { st.curves.drag = Some(Drag::Scrub) }
@@ -760,7 +760,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
             else if !sel.contains(&hit) { sel.clear(); sel.insert(hit); st.curves.picked.clear() }
             st.curves.active = Some(hit.0);
             if st.curves.sel.contains(&hit) { begin_xform(st, Mode::Move, pointer, false) }
-        } else if mods.ctrl {
+        } else if mods.command {
             // Ctrl+click inserts on the active channel (or the curve under the pointer).
             if let Some(c) = active(st).or_else(|| hit_curve(st, m, chans, pointer)) {
                 let n = norm(st, c);

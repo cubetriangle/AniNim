@@ -1,0 +1,121 @@
+# Builds AniNim for Windows, Mac and Linux.
+#
+# "Run workflow", in the Actions tab, prepares a draft release with every file: look at it in
+# Releases, then publish it. The version is the one of app/Cargo.toml.
+# A push to a branch named build/… only builds and tests: the files are at the foot of the run's page.
+name: Build AniNim
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["build/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      # The C runtime goes inside the program: nothing else to install.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked --target x86_64-pc-windows-msvc
+        working-directory: app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe
+          path: app/target/x86_64-pc-windows-msvc/release/AniNim.exe
+          if-no-files-found: error
+
+  # NSIS is a package of Ubuntu, and makes the same installer there.
+  windows-installer:
+    needs: windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: exe
+          path: dist
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: makensis -DEXE=../dist/AniNim.exe installer/aninim.nsi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/AniNim-*-setup.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    env:
+      # The oldest macOS asked for. Apple chips start at 11, which Rust sees to.
+      MACOSX_DEPLOYMENT_TARGET: "10.13"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo build --release --locked --target x86_64-apple-darwin
+        working-directory: app
+      - run: cargo build --release --locked --target aarch64-apple-darwin
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        working-directory: app
+      - run: sh installer/mac/make.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: dist/AniNim-*-mac.dmg
+          if-no-files-found: error
+
+  linux:
+    # An older Ubuntu: what it builds also runs on newer systems, not the other way round.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: cargo build --release --locked
+        working-directory: app
+      - run: sh installer/linux/make.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/AniNim-*-linux.tar.gz
+          if-no-files-found: error
+
+  # Told apart from the builds: a test that fails is shown, and holds nothing back.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config mesa-vulkan-drivers
+      - run: cargo test --locked
+        working-directory: app
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [windows-installer, mac, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "AniNim $version" --generate-notes \
+            files/windows/* files/mac/* files/linux/*

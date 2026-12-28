@@ -334,7 +334,11 @@ fn places() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = own_dir().into_iter().collect();
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         v.push(d.join("addons"));
-        if let Some(u) = d.parent() { v.push(u.join("addons")) }
+        if let Some(u) = d.parent() {
+            v.push(u.join("addons"));
+            // Inside AniNim.app, the program is in Contents/MacOS and its files in Contents/Resources.
+            if cfg!(target_os = "macos") { v.push(u.join("Resources/addons")) }
+        }
     }
     v
 }
@@ -439,7 +443,10 @@ fn find<'a>(l: &'a [Addon], a: &str, c: &str) -> Option<&'a Command> { l.iter().
 fn mark(dir: &Path) -> String { dir.to_string_lossy().to_string() }
 /// Windows does not tell capitals apart in paths: an addon allowed under `%APPDATA%/Aninim`, the
 /// folder's earlier spelling, stays allowed.
-fn trusted(list: &[String], dir: &Path) -> bool { let m = mark(dir).to_lowercase(); list.iter().any(|x| x.to_lowercase() == m) }
+fn trusted(list: &[String], dir: &Path) -> bool {
+    if !cfg!(windows) { return list.contains(&mark(dir)) }
+    let m = mark(dir).to_lowercase(); list.iter().any(|x| x.to_lowercase() == m)
+}
 /// Ask for the command's parameters, or run it at once when it has none.
 pub fn start(st: &mut Studio, a: &str, c: &str) {
     let Some(cmd) = find(&st.addons.list, a, c) else { return };
@@ -557,7 +564,7 @@ pub fn page(ui: &mut Ui, st: &mut Studio) {
             if py || lua {
                 keep = false;
                 let lang = if py { Lang::Python } else { Lang::Lua };
-                st.addons.note = Some(own_dir().ok_or("no APPDATA folder".to_string()).and_then(|d| create(&d, &n, lang)).map(|d| { if py { st.prefs.addons_trusted.push(mark(&d)) } show_folder(&d); format!("Created in {}. Changes to its files show here at once.", d.display()) }));
+                st.addons.note = Some(own_dir().ok_or("no settings folder".to_string()).and_then(|d| create(&d, &n, lang)).map(|d| { if py { st.prefs.addons_trusted.push(mark(&d)) } show_folder(&d); format!("Created in {}. Changes to its files show here at once.", d.display()) }));
                 again = true;
             }
             if icons::btn(ui, &ic::X, "Cancel").clicked() { keep = false }
@@ -609,11 +616,11 @@ pub fn page(ui: &mut Ui, st: &mut Studio) {
     }
     if again { reload(st) }
 }
-pub fn show_folder(d: &Path) { let _ = std::process::Command::new("explorer").arg(d).spawn(); }
+pub fn show_folder(d: &Path) { let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(d).spawn(); }
 
 /// Install an addon from a `.zip`, and say how it went.
 pub fn install(st: &mut Studio, file: &Path) {
-    let r = own_dir().ok_or("no APPDATA folder".to_string()).and_then(|d| unpack(file, &d).map(|id| (mark(&d.join(&id)), id)));
+    let r = own_dir().ok_or("no settings folder".to_string()).and_then(|d| unpack(file, &d).map(|id| (mark(&d.join(&id)), id)));
     // Another version is another author's word: it is asked about again.
     let r = r.map(|(m, id)| { st.prefs.addons_trusted.retain(|x| *x != m); id });
     reload(st);

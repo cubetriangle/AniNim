@@ -30,6 +30,7 @@ pub fn find(chosen: Option<&Path>) -> Option<PathBuf> {
         .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| d.is_absolute() && !d.to_string_lossy().contains("WindowsApps")).map(|d| d.join(EXE)))
         .find(|p| p.is_file())
 }
+#[cfg(any(windows, test))]
 fn version(tag: &str) -> (u32, u32) {
     let mut n = tag.split(|c: char| !c.is_ascii_digit()).map(|x| x.parse().unwrap_or(0));
     (n.next().unwrap_or(0), n.next().unwrap_or(0))
@@ -64,8 +65,12 @@ fn installed() -> Vec<((u32, u32), PathBuf)> {
     }
     v
 }
+/// An app started from the Finder has a short PATH: the usual places of Homebrew and python.org.
 #[cfg(not(windows))]
-fn installed() -> Vec<((u32, u32), PathBuf)> { vec![] }
+fn installed() -> Vec<((u32, u32), PathBuf)> {
+    if !cfg!(target_os = "macos") { return vec![] }
+    ["/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/Python.framework/Versions/Current/bin"].iter().map(|d| ((3, 8), Path::new(d).join(EXE))).collect()
+}
 
 // ---------------------------------------------------------------- running a command
 

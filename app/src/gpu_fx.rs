@@ -392,7 +392,7 @@ pub fn for_tests() -> Option<&'static Gpu> {
     static T: OnceLock<Option<Gpu>> = OnceLock::new();
     T.get_or_init(|| {
         // Vulkan only, as the app: OpenGL drivers of some laptops crash while adapters are listed.
-        let backends = wgpu::util::backend_bits_from_env().unwrap_or(wgpu::Backends::VULKAN);
+        let backends = wgpu::util::backend_bits_from_env().unwrap_or(if cfg!(target_os = "macos") { wgpu::Backends::METAL } else { wgpu::Backends::VULKAN });
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..Default::default() });
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))?;
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: None, required_features: wgpu::Features::empty(), required_limits: adapter.limits(), memory_hints: Default::default() }, None)).ok()?;

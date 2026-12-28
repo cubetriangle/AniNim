@@ -487,6 +487,16 @@ fn offset() -> i64 {
         let bias = z.Bias + if r == 2 { z.DaylightBias } else { z.StandardBias };
         if r != u32::MAX { return -bias as i64 }
     }
+    #[cfg(not(windows))]
+    {
+        // Asked once: `date` says it as +0200.
+        static AWAY: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+        return *AWAY.get_or_init(|| {
+            let said = std::process::Command::new("date").arg("+%z").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            said.parse::<i64>().map_or(0, |n| n / 100 * 60 + n % 100)
+        });
+    }
+    #[cfg(windows)]
     0
 }
 /// Size of the splash screen without its margins, until it is resized: the width of the card, and the

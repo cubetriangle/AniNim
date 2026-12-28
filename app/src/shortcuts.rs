@@ -21,6 +21,11 @@ pub enum Action {
 }
 use Action as A;
 
+/// Shortcuts are written with Ctrl everywhere; a Mac has ⌘ for them. Only turning the view with
+/// Space keeps Ctrl there: ⌘ Space belongs to the system.
+pub fn shown(t: &str) -> std::borrow::Cow<'_, str> { if cfg!(target_os = "macos") { on_mac(t) } else { t.into() } }
+fn on_mac(t: &str) -> std::borrow::Cow<'_, str> { if t.contains("Ctrl") && !t.contains("Space") { t.replace("Ctrl", "⌘").into() } else { t.into() } }
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Binding { pub key: Key, pub ctrl: bool, pub shift: bool, pub alt: bool }
 impl Binding {
@@ -30,6 +35,8 @@ impl Binding {
         for (on, n) in [(self.ctrl, "Ctrl + "), (self.alt, "Alt + "), (self.shift, "Shift + ")] { if on { t += n } }
         t + self.key.name()
     }
+    /// `text` as the interface shows it.
+    pub fn label(&self) -> String { shown(&self.text()).into_owned() }
     pub fn parse(t: &str) -> Option<Self> {
         let mut b = Binding { key: Key::A, ctrl: false, shift: false, alt: false };
         let mut parts: Vec<&str> = t.split(" + ").collect();
@@ -387,6 +394,12 @@ pub fn perform(a: Action, st: &mut Studio, ws: &mut Workspace) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_mac_shows_its_own_key() {
+        assert_eq!(on_mac("Paste  (Ctrl V)"), "Paste  (⌘ V)");
+        assert_eq!(on_mac("upright  (Ctrl Shift Space)"), "upright  (Ctrl Shift Space)");
+        assert_eq!(on_mac("Shift N"), "Shift N");
+    }
     #[test]
     fn defaults_are_unique_and_survive_text() {
         let d = all();

@@ -66,29 +66,29 @@ pub fn ink(ui: &Ui) -> Color32 { ui.visuals().widgets.noninteractive.fg_stroke.c
 pub fn on_accent(ui: &mut Ui) { if theme::light() { ui.visuals_mut().widgets.noninteractive.fg_stroke.color = theme::on_accent() } }
 
 /// Flat icon button.
-pub fn btn(ui: &mut Ui, i: &Icon, tip: &str) -> Response { cell(ui, 26.0, i, false, false).on_hover_text(tip) }
+pub fn btn(ui: &mut Ui, i: &Icon, tip: &str) -> Response { cell(ui, 26.0, i, false, false).on_hover_text(crate::shortcuts::shown(tip)) }
 pub fn toggle(ui: &mut Ui, v: &mut bool, i: &Icon, tip: &str) -> Response {
-    let mut r = cell(ui, 26.0, i, *v, false).on_hover_text(tip);
+    let mut r = cell(ui, 26.0, i, *v, false).on_hover_text(crate::shortcuts::shown(tip));
     if r.clicked() { *v = !*v; r.mark_changed() }
     r
 }
 /// One choice among several, shown side by side: in the highlight colour once it is the one.
-pub fn state(ui: &mut Ui, i: &Icon, on: bool, tip: &str) -> Response { cell(ui, 26.0, i, on, false).on_hover_text(tip) }
+pub fn state(ui: &mut Ui, i: &Icon, on: bool, tip: &str) -> Response { cell(ui, 26.0, i, on, false).on_hover_text(crate::shortcuts::shown(tip)) }
 /// Two-icon state switch without a highlight (eye, lock, ...).
 pub fn switch(ui: &mut Ui, v: &mut bool, on: &Icon, off: &Icon, tip: &str) -> Response {
-    let r = cell(ui, 23.0, if *v { on } else { off }, false, false).on_hover_text(tip);
+    let r = cell(ui, 23.0, if *v { on } else { off }, false, false).on_hover_text(crate::shortcuts::shown(tip));
     if r.clicked() { *v = !*v }
     r
 }
 pub fn choice<T: PartialEq + Copy>(ui: &mut Ui, v: &mut T, this: T, i: &Icon, tip: &str) -> bool {
-    let r = cell(ui, 26.0, i, *v == this, true).on_hover_text(tip);
+    let r = cell(ui, 26.0, i, *v == this, true).on_hover_text(crate::shortcuts::shown(tip));
     if r.clicked() { *v = this }
     r.clicked()
 }
 
 pub fn image(ui: &Ui, i: &Icon) -> egui::Image<'static> { image_of(ui, i, 17.0) }
 pub fn image_of(ui: &Ui, i: &Icon, size: f32) -> egui::Image<'static> { egui::Image::from_texture(texture(ui.ctx(), i, size)).tint(theme::text()) }
-pub fn button<'a>(ui: &Ui, i: &Icon, text: &'a str) -> egui::Button<'a> { egui::Button::image_and_text(image(ui, i), text) }
+pub fn button<'a>(ui: &Ui, i: &Icon, text: &'a str) -> egui::Button<'a> { egui::Button::image_and_text(image(ui, i), crate::shortcuts::shown(text)) }
 /// Icon + label button.
 pub fn labeled(ui: &mut Ui, i: &Icon, text: &str) -> Response { let b = button(ui, i, text); ui.add(b) }
 /// A line of a menu of the top bar.

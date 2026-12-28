@@ -320,7 +320,7 @@ pub fn group<R>(ui: &mut Ui, name: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
     }).inner
 }
 /// A line that explains the setting above it.
-pub fn note(ui: &mut Ui, text: &str) { ui.add(egui::Label::new(egui::RichText::new(text).size(11.5).color(theme::dim())).wrap()); }
+pub fn note(ui: &mut Ui, text: &str) { ui.add(egui::Label::new(egui::RichText::new(crate::shortcuts::shown(text)).size(11.5).color(theme::dim())).wrap()); }
 /// One choice among a few, side by side in one control: value, name, what it does.
 pub fn choose<T: PartialEq + Copy>(ui: &mut Ui, v: &mut T, all: &[(T, &str, &str)]) -> bool {
     let g: Vec<_> = all.iter().map(|(x, t, _)| ui.painter().layout_no_wrap((*t).into(), FontId::proportional(12.5), if x == v { theme::on_accent() } else { theme::soft() })).collect();

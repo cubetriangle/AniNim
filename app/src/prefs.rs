@@ -234,6 +234,8 @@ pub struct Prefs {
     pub autosave: bool,
     /// Minutes between two copies.
     pub autosave_minutes: u32,
+    /// The sound of a frame is heard when the playhead is moved onto it.
+    pub scrub_sound: bool,
 }
 /// Onion skin tints of a new document.
 pub const ONION_TINTS: [[u8; 3]; 2] = [[230, 60, 60], [60, 190, 80]];
@@ -245,7 +247,7 @@ impl Default for Prefs {
         Prefs {
             node_grid: false,
             version: VERSION, scale: 1.0, theme: Default::default(), accent: crate::theme::DEFAULT_ACCENT, labels: false, groups: default_groups(), pages: pages(), page: 0, cols: 0, node_tools: crate::node_editor::NodeTool::defaults(),
-            hidden_exposure: crate::timeline::EXPOSURE_OFF.iter().map(|s| s.to_string()).collect(), keys: Default::default(), preview: 300.0, layer_kind: crate::model::LevelKind::Raster, zoom_speed: 1.0, graph_zoom: [1.0, 1.0], timeline_pan: 1.0, recent: vec![], layers: 372.0, onion_new_layers: true, wintab: true, onion_tints: ONION_TINTS, peg: Default::default(), create_in_hold: false, auto_key: false, associate: true, scene_brushes: vec![], scene_erasers: vec![], eraser_brush: String::new(), size_marks: vec![], autosave: true, autosave_minutes: 2, recent_grid: false, welcome_size: None, brush_view: crate::brush_panel::BrushView::Tiles, addons_off: vec![], addons_trusted: vec![], python: None, gpu_effects: true, fx_open: FxOpen::AsLeft, color_advanced: false, color_reference: true, pies: Default::default(), own_pies: vec![], gone_pies: vec![], pie_style: Default::default(), quick_mix: true, quick_blends: false,
+            hidden_exposure: crate::timeline::EXPOSURE_OFF.iter().map(|s| s.to_string()).collect(), keys: Default::default(), preview: 300.0, layer_kind: crate::model::LevelKind::Raster, zoom_speed: 1.0, graph_zoom: [1.0, 1.0], timeline_pan: 1.0, recent: vec![], layers: 372.0, onion_new_layers: true, wintab: true, onion_tints: ONION_TINTS, peg: Default::default(), create_in_hold: false, auto_key: false, associate: true, scene_brushes: vec![], scene_erasers: vec![], eraser_brush: String::new(), size_marks: vec![], autosave: true, autosave_minutes: 2, scrub_sound: true, recent_grid: false, welcome_size: None, brush_view: crate::brush_panel::BrushView::Tiles, addons_off: vec![], addons_trusted: vec![], python: None, gpu_effects: true, fx_open: FxOpen::AsLeft, color_advanced: false, color_reference: true, pies: Default::default(), own_pies: vec![], gone_pies: vec![], pie_style: Default::default(), quick_mix: true, quick_blends: false,
         }
     }
 }
@@ -498,15 +500,22 @@ impl Prefs {
         Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Self::parse(&t)).unwrap_or_default().sane()
     }
     pub fn save(&self) -> Result<(), String> {
-        let p = Self::path().ok_or("no APPDATA folder")?;
+        let p = Self::path().ok_or("no settings folder")?;
         std::fs::create_dir_all(p.parent().unwrap_or(&p)).map_err(|e| e.to_string())?;
         std::fs::write(p, serde_json::to_string(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 }
 
-/// The folder that holds the settings folder.
+/// The folder that holds the settings folder: `%APPDATA%` on Windows, `~/Library/Application Support`
+/// on a Mac, `$XDG_CONFIG_HOME` or `~/.config` on Linux.
 #[cfg(not(test))]
-fn settings_base() -> Option<PathBuf> { Some(PathBuf::from(std::env::var_os("APPDATA")?)) }
+fn settings_base() -> Option<PathBuf> {
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(windows) { return var("APPDATA") }
+    if cfg!(target_os = "macos") { return Some(var("HOME")?.join("Library/Application Support")) }
+    // A relative path there is to be ignored, says the standard.
+    var("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| Some(var("HOME")?.join(".config")))
+}
 /// Tests save brushes, preferences and palettes as the app does: they get an empty folder of
 /// their own, never the user's.
 #[cfg(test)]
@@ -525,7 +534,7 @@ fn respell(base: &std::path::Path) {
     let has = |n: &str| std::fs::read_dir(base).into_iter().flatten().flatten().any(|e| e.file_name() == n);
     if has("Aninim") && !has("AniNim") { let _ = std::fs::rename(base.join("Aninim"), base.join("AniNim")); }
 }
-/// Where preferences, brushes and palettes are kept: `%APPDATA%/AniNim`. Settings from the
+/// Where preferences, brushes and palettes are kept: `AniNim` in `settings_base`. Settings from the
 /// app's earlier names (`%APPDATA%/Aninime`, then `%APPDATA%/Tahoma2D RS`) are copied over the
 /// first time; the old folder is left as it was.
 pub fn data_dir() -> Option<PathBuf> {

@@ -267,7 +267,7 @@ pub fn add_layer_button(ui: &mut Ui, st: &mut Studio) {
         let b = icons::button(ui, &ic::FILE_FOLDER, "Layer group").frame(false).min_size(vec2(180.0, 26.0));
         if ui.add(b).on_hover_text("Alt G").clicked() { repeat::new_group(st, false); ui.close_menu() }
         let b = icons::button(ui, &ic::FILE_FOLDER, "Group selected layers").frame(false).min_size(vec2(180.0, 26.0));
-        if ui.add(b).on_hover_text("Ctrl G").clicked() { repeat::new_group(st, true); ui.close_menu() }
+        if ui.add(b).on_hover_text(crate::shortcuts::shown("Ctrl G")).clicked() { repeat::new_group(st, true); ui.close_menu() }
     }).response;
     if column { r.on_hover_text("New layer or group"); }
 }
@@ -379,7 +379,7 @@ pub fn timeline(ui: &mut Ui, st: &mut Studio) {
                 for f in 0..frames { if o.has_key(f as f32) { diamond(&p, key_pos(cell(tracks, f), true), st.sheet.keys.contains(&(o.id, f as i32))) } }
             }
             // Ctrl + middle button: zoom, where the middle button alone pans.
-            let zoom = ui.input(|i| i.modifiers.ctrl && i.pointer.button_pressed(PointerButton::Middle)).then(|| ui.input(|i| i.pointer.interact_pos())).flatten();
+            let zoom = ui.input(|i| i.modifiers.command && i.pointer.button_pressed(PointerButton::Middle)).then(|| ui.input(|i| i.pointer.interact_pos())).flatten();
             if let Some(q) = zoom.filter(|_| resp.contains_pointer() && st.sheet.panning.is_none()) {
                 st.sheet.zooming = Some(Zooming { of: me, x: q.x, frame: ((q.x - x0) / cw).max(0.0) });
                 ui.ctx().request_repaint();

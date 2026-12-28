@@ -123,7 +123,7 @@ fn taken(st: &Studio, b: Binding) -> Option<String> { shortcuts::all().into_iter
 fn set_key(st: &mut Studio, p: &Pie, b: Option<Binding>) -> Result<(), String> {
     if let Some(b) = b {
         let other = list(st).into_iter().find(|q| q.id != p.id && key(st, q) == Some(b)).map(|q| format!("the {} pie", q.name));
-        if let Some(n) = taken(st, b).or(other) { return Err(format!("{} is already used by {n}.", b.text())) }
+        if let Some(n) = taken(st, b).or(other) { return Err(format!("{} is already used by {n}.", b.label())) }
     }
     let c = st.prefs.pies.entry(p.id.clone()).or_default();
     c.key = (b != p.key).then(|| b.map_or(String::new(), |b| b.text()));
@@ -146,7 +146,7 @@ fn look(st: &Studio, defs: &[shortcuts::Def], item: &str) -> Look {
     }
     let Some(d) = defs.iter().find(|d| d.id == item) else { return no(item.into()) };
     let usable = match d.action { Action::Tool(t) => t.works_on(st.active_kind()), _ => true };
-    Look { icon: d.action.icon(), name: d.name.clone(), hint: st.prefs.keys.get(d).map_or(String::new(), |b| b.text()), on: d.action.active(st), usable }
+    Look { icon: d.action.icon(), name: d.name.clone(), hint: st.prefs.keys.get(d).map_or(String::new(), |b| b.label()), on: d.action.active(st), usable }
 }
 fn run(st: &mut Studio, ws: &mut Workspace, item: &str) {
     if let Some(n) = item.strip_prefix(BRUSH) { if let Some(i) = st.brushes.iter().position(|b| b.name == n) { crate::brush_panel::pick(st, i) } return }
@@ -368,7 +368,7 @@ pub fn window(ctx: &egui::Context, st: &mut Studio) {
     if e.wait {
         if let (Some(p), Some(b)) = (&pie, shortcuts::capture(ctx)) {
             e.wait = false;
-            if let Some(b) = b { st.status = match set_key(st, p, Some(b)) { Ok(()) => format!("{} opens with {}.", p.name, b.text()), Err(t) => t } }
+            if let Some(b) = b { st.status = match set_key(st, p, Some(b)) { Ok(()) => format!("{} opens with {}.", p.name, b.label()), Err(t) => t } }
         }
     }
     let (mut open, mut new) = (true, false);
@@ -411,7 +411,7 @@ fn side(ui: &mut Ui, st: &mut Studio, pies: &[Pie], e: &mut Edit) -> bool {
     ui.spacing_mut().item_spacing.y = 2.0;
     egui::ScrollArea::vertical().id_salt("pie list").max_height(TALL).auto_shrink(false).show(ui, |ui| {
         for p in pies {
-            let k = key(st, p).map_or(String::new(), |b| b.text());
+            let k = key(st, p).map_or(String::new(), |b| b.label());
             let on = p.id == e.id;
             let r = line(ui, None, &p.name, &k, on, theme::text());
             let r = if p.hint.is_empty() { r } else { r.on_hover_text(&p.hint) };
@@ -454,7 +454,7 @@ fn menu_side(ui: &mut Ui, st: &mut Studio, pie: &Pie, v: &mut Vec<String>, e: &m
                 if !own || e.sure { delete(st, &pie.id); *v = items(st, pie); e.id.clear(); ui.close_menu() } else { e.sure = true }
             }
         });
-        let t = if e.wait { "Press a key…".into() } else { k.map_or("Choose a key".into(), |b| format!("Key: {}", b.text())) };
+        let t = if e.wait { "Press a key…".into() } else { k.map_or("Choose a key".into(), |b| format!("Key: {}", b.label())) };
         if ui.add(egui::Button::new(t).min_size(vec2(96.0, 26.0)).fill(if e.wait || k.is_none() { theme::accent() } else { theme::widget() })).on_hover_text("The key that opens this pie. Click, then press another one").clicked() { e.wait = !e.wait }
         // Looked up again: the menu above may just have deleted it.
         if let Some(o) = st.prefs.own_pies.iter_mut().find(|o| o.id == pie.id) {

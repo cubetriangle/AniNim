@@ -808,7 +808,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, pointer
         i.modifiers, i.pointer.delta(), i.pointer.any_down(), i.pointer.button_pressed(PointerButton::Middle),
         i.pointer.button_pressed(PointerButton::Primary),
     ));
-    if over && middle { st.nodes.drag = Some(if mods.ctrl { Drag::Zoom(q) } else { Drag::Pan }) }
+    if over && middle { st.nodes.drag = Some(if mods.command { Drag::Zoom(q) } else { Drag::Pan }) }
     if primary && st.nodes.menu.is_none() && resp.is_pointer_button_down_on() {
         st.nodes.drag = Some(match hit(st, q, m.z) {
             Hit::Out(from, out) => Drag::Link { from, out },

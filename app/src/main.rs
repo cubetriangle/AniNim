@@ -67,10 +67,11 @@ mod widgets;
 
 use eframe::{egui_wgpu::WgpuConfiguration, wgpu, Renderer};
 
-/// Vulkan only. With its default set, wgpu also initialises OpenGL while choosing an adapter,
+/// Vulkan only on Windows and Linux. With its default set, wgpu also initialises OpenGL while choosing an adapter,
 /// and AMD's OpenGL driver (atio6axx.dll) crashes there on hybrid AMD + NVIDIA laptops.
+/// A Mac has Metal instead.
 fn backends() -> wgpu::Backends {
-    wgpu::util::backend_bits_from_env().unwrap_or(wgpu::Backends::VULKAN)
+    wgpu::util::backend_bits_from_env().unwrap_or(if cfg!(target_os = "macos") { wgpu::Backends::METAL } else { wgpu::Backends::VULKAN })
 }
 
 fn has_adapter() -> bool {
@@ -78,7 +79,7 @@ fn has_adapter() -> bool {
     !instance.enumerate_adapters(backends()).is_empty()
 }
 
-/// A panic is written to `%APPDATA%/AniNim/crash.log` with its backtrace: started without a
+/// A panic is written to `crash.log` in the settings folder with its backtrace: started without a
 /// console, the app would otherwise close and leave nothing behind.
 fn crash_log() {
     let default = std::panic::take_hook();
@@ -128,6 +129,10 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         viewport,
+        // The menu winit makes on a Mac quits at once, without asking to save: `App::update` sees
+        // to ⌘Q instead.
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|b| { use winit::platform::macos::EventLoopBuilderExtMacOS; b.with_default_menu(false); })),
         ..Default::default()
     };
     eframe::run_native("AniNim", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
