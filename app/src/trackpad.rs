@@ -230,9 +230,9 @@ mod tests {
     fn the_wheel_made_of_a_pinch_says_nothing() {
         let mut p = Pad::default();
         let told = Told { turn: 0.02, sure: true, held: true, shift: vec2(3.0, 0.0), ..Told::default() };
-        let (n, left) = run(&mut p, 1.0, vec![wheel(Line, 0.0, 0.4, NO)], told);
+        let (n, left) = run(&mut p, 1.0, vec![wheel(Point, 0.0, 16.0, NO)], told);
         assert_eq!((n.unwrap().turn, n.unwrap().shift, left), (0.02, vec2(3.0, 0.0), 0));
-        assert!(run(&mut p, 1.02, vec![wheel(Line, 0.0, 0.4, NO)], Told::default()).0.is_none());
-        assert!(run(&mut p, 1.5, vec![wheel(Line, 0.0, 0.4, NO)], Told::default()).0.is_some());
+        assert!(run(&mut p, 1.02, vec![wheel(Point, 0.0, 16.0, NO)], Told::default()).0.is_none());
+        assert!(run(&mut p, 1.5, vec![wheel(Point, 0.0, 16.0, NO)], Told::default()).0.is_some());
     }
 }
