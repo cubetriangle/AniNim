@@ -1,5 +1,6 @@
 //! Modal overlays: splash screen, document setup, unsaved changes and Apply Video.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::icon_data as ic;
 use crate::icons;
 use crate::model::{Drawing, Profile, Project, Raster};
@@ -18,16 +19,17 @@ pub enum Then { Quit, New, Open(Option<PathBuf>), Recover(crate::autosave::Found
 pub enum Purpose { Splash, New, Edit }
 /// Document settings being edited.
 #[derive(Clone)]
-pub struct Setup { pub purpose: Purpose, pub w: u32, pub h: u32, pub fps: f32, pub profile: Profile, pub lock: bool, pub extend: bool,
+pub struct Setup { pub purpose: Purpose, pub w: u32, pub h: u32, pub fps: f32, pub profile: Profile, /** No paper under the drawings. */ pub clear: bool, pub lock: bool, pub extend: bool,
     /// A size of one's own, asked for with the Custom button.
     pub own: bool,
     /// Upright: kept for the presets that follow a square.
     pub tall: bool }
 impl Setup {
-    pub fn of(p: &Project, purpose: Purpose) -> Self { Setup { purpose, w: p.width, h: p.height, fps: p.fps, profile: p.profile, lock: false, extend: true, own: false, tall: p.width < p.height } }
+    pub fn of(p: &Project, purpose: Purpose) -> Self { Setup { purpose, w: p.width, h: p.height, fps: p.fps, profile: p.profile, clear: p.background[3] == 0, lock: false, extend: true, own: false, tall: p.width < p.height } }
     pub fn apply(&self, p: &mut Project) {
         if self.extend { extend(p, self.w, self.h) }
         (p.width, p.height, p.fps, p.profile) = (self.w.clamp(16, 7680), self.h.clamp(16, 7680), self.fps.clamp(1.0, 120.0), self.profile);
+        if self.clear != (p.background[3] == 0) { p.background[3] = if self.clear { 0 } else { 255 } }
     }
 }
 pub struct Apply { pub obj: u32, from: usize, to: usize, every: usize }
@@ -280,7 +282,7 @@ fn recover(ctx: &egui::Context, st: &mut Studio) {
     let sure: Option<PathBuf> = ctx.data(|d| d.get_temp(asked));
     modal(ctx, "recover", 520.0, |ui| {
         heading(ui, &ic::FILE_REFRESH, "Recover unsaved work?", "AniNim did not close properly. These automatic copies have changes that were not saved.");
-        egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| for f in &st.auto.found {
+        egui::ScrollArea::vertical().max_height(300.0).show_list(ui, |ui| for f in &st.auto.found {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
             ui.painter().rect_filled(r, 12.0, theme::card());
             let (tex, _, line) = recent_info(ui, &f.file());
@@ -594,7 +596,7 @@ fn recent_scenes(ui: &mut Ui, recent: &[PathBuf], grid: &mut bool) -> Option<The
     let ui = &mut ui;
     let wanted = plain(find.trim());
     let found: Vec<&PathBuf> = recent.iter().filter(|p| wanted.is_empty() || p.file_stem().is_some_and(|n| plain(&n.to_string_lossy()).contains(&wanted))).collect();
-    egui::ScrollArea::vertical().id_salt("recent").max_height(list.height()).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("recent").max_height(list.height()).auto_shrink([false, false]).show_list(ui, |ui| {
         ui.spacing_mut().item_spacing = if *grid { vec2(10.0, 10.0) } else { vec2(8.0, 4.0) };
         if *grid {
             // More pictures side by side on a wider card, rather than larger ones.
@@ -734,6 +736,8 @@ fn custom(ui: &mut Ui, s: &mut Setup) {
         for p in Profile::ALL { if chip(ui, p.name(), s.profile == p) { s.profile = p } }
     });
     ui.add(egui::Label::new(egui::RichText::new(s.profile.hint()).size(11.5).color(theme::dim())).wrap());
+    ui.add_space(4.0);
+    crate::widgets::check(ui, &mut s.clear, "Transparent background");
 }
 
 // ---------------------------------------------------------------- Apply Video
@@ -777,7 +781,7 @@ fn left_out(ctx: &egui::Context, st: &mut Studio) {
     let mut done = false;
     modal(ctx, "left out", 520.0, |ui| {
         heading(ui, &ic::FILE_FOLDER, "Scene imported", "Save it to keep it as an AniNim scene. The original file is not changed. Some things could not be kept:");
-        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| for l in list {
+        egui::ScrollArea::vertical().max_height(260.0).show_list(ui, |ui| for l in list {
             ui.horizontal_top(|ui| { ui.label("•"); ui.add(egui::Label::new(l).wrap()); });
         });
         done = actions(ui, &["OK"]).is_some();
@@ -822,6 +826,13 @@ mod tests {
         let s = Setup { w: 16, h: 16, fps: 30.0, profile: Profile::Linear, ..Setup::of(&p, Purpose::Edit) };
         s.apply(&mut p);
         assert_eq!((p.width, p.height, p.fps, p.profile), (16, 16, 30.0, Profile::Linear));
+        assert_eq!(p.background, [255; 4]);
+        let s = Setup { clear: true, ..Setup::of(&p, Purpose::Edit) };
+        s.apply(&mut p);
+        assert!(p.background == [255, 255, 255, 0] && Setup::of(&p, Purpose::Edit).clear);
+        // Left out of the picture, back on its paper where the file keeps no transparency.
+        assert_eq!(crate::render::render_out(&p, 5, 1.0, false).pixel(0, 0).unwrap().alpha(), 255);
+        assert_eq!(crate::render::render_out(&p, 5, 1.0, true).pixel(0, 0).unwrap().alpha(), 0);
         match p.drawing(0, 0).unwrap() { Drawing::Raster(r) => assert!(r.w == 16 && r.px[((5 + 4) * 16 + 4 + 4) * 4 + 3] == 255), _ => panic!() }
         match p.drawing(t, 0).unwrap() { Drawing::Toonz(c) => assert_eq!(c.px[(3 + 4) * 16 + 2 + 4], crate::raster_tools::pack(1, 0, 0)), _ => panic!() }
     }

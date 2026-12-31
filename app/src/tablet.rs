@@ -19,7 +19,7 @@ pub type Lean = [f32; 2];
 static INK: Mutex<Option<Option<Lean>>> = Mutex::new(None);
 /// The tilt told by Windows Ink since the last call; None when no pen moved.
 pub fn ink() -> Option<Option<Lean>> { INK.lock().unwrap_or_else(|e| e.into_inner()).take() }
-/// Windows gives the angles of the pen seen from the front and from the side.
+/// Windows, Macs and Linux give the angles of the pen seen from the front and from the side.
 fn from_sides(x: f32, y: f32) -> Lean {
     let (x, y) = (x.clamp(-89.0, 89.0).to_radians().tan(), y.clamp(-89.0, 89.0).to_radians().tan());
     let l = x.hypot(y);
@@ -32,10 +32,61 @@ fn from_above(azimuth: f32, altitude: f32) -> Lean {
     let (a, l) = (azimuth.to_radians(), (90.0 - altitude.abs()).clamp(0.0, 90.0));
     [a.sin() * l, -a.cos() * l]
 }
-/// A pointer message of the window: keep the tilt when it comes from a pen.
+/// Mac and Linux: the pen moves the mouse there too, and each of its moves is told here apart, by
+/// `mac_window` and `linux_pen`: whatever the maker, as it is the system that is asked.
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+pub mod pen {
+    use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex};
+    use std::time::{Duration, Instant};
+    static TOLD: Mutex<(Vec<f32>, Option<Instant>)> = Mutex::new((vec![], None));
+    static FOUND: AtomicBool = AtomicBool::new(false);
+    static ON: AtomicBool = AtomicBool::new(true);
+    /// A move, a press or a lift of a pen: its pressure, 0 in the air, and how it leans to the right
+    /// and to the bottom, in degrees, if it says so.
+    pub fn tell(pressure: f32, lean: Option<(f32, f32)>) {
+        if !ON.load(Relaxed) || !pressure.is_finite() { return }
+        FOUND.store(true, Relaxed);
+        *super::INK.lock().unwrap_or_else(|e| e.into_inner()) = Some(lean.map(|(x, y)| super::from_sides(x, y)));
+        let mut t = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+        // No frame reads them while the window is hidden.
+        if t.0.len() >= 4096 { t.0.clear() }
+        t.0.push(pressure.clamp(0.0, 1.0));
+        t.1 = Some(Instant::now());
+    }
+    pub fn found() -> bool { FOUND.load(Relaxed) }
+    pub fn on() -> bool { ON.load(Relaxed) }
+    pub fn turn_on(on: bool) { ON.store(on, Relaxed) }
+    pub fn take() -> Vec<f32> {
+        // On X11 the pressure comes by another way than the moves, a hair later at times: a pen in
+        // use is waited for, or the first touch of a stroke would be as strong as a mouse's.
+        for _ in 0..4 {
+            let t = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+            if cfg!(not(target_os = "linux")) || !t.0.is_empty() || !t.1.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) { break }
+            drop(t);
+            std::thread::sleep(Duration::from_micros(400));
+        }
+        std::mem::take(&mut TOLD.lock().unwrap_or_else(|e| e.into_inner()).0)
+    }
+}
+/// The pointers that are fingers on a touch screen, by their number in Windows.
+#[cfg(windows)]
+static FINGERS: Mutex<Vec<u64>> = Mutex::new(vec![]);
+#[cfg(windows)]
+pub fn is_finger(id: u64) -> bool { FINGERS.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) }
+/// A pointer message of the window: keep whether it is a finger, and the tilt when it comes from a pen.
 #[cfg(windows)]
 pub fn message(wparam: usize) {
-    use windows_sys::Win32::UI::Input::Pointer::{GetPointerPenInfo, POINTER_PEN_INFO};
+    use windows_sys::Win32::UI::Input::Pointer::{GetPointerPenInfo, GetPointerType, POINTER_PEN_INFO};
+    const TOUCH: i32 = 2;
+    let id = (wparam & 0xffff) as u64;
+    let mut kind = 0;
+    // SAFETY: the kind is only filled by the call.
+    let finger = unsafe { GetPointerType(id as u32, &mut kind) } != 0 && kind == TOUCH;
+    {
+        // Numbers are used again: a pen may come with that of an earlier finger.
+        let mut l = FINGERS.lock().unwrap_or_else(|e| e.into_inner());
+        if !finger { l.retain(|i| *i != id) } else if !l.contains(&id) { if l.len() > 40 { l.remove(0); } l.push(id) }
+    }
     const TILT: u32 = 4 | 8;
     // SAFETY: the structure is only filled by the call, which fails for anything but a pen.
     let i = unsafe { let mut i: POINTER_PEN_INFO = std::mem::zeroed(); if GetPointerPenInfo((wparam & 0xffff) as u32, &mut i) == 0 { return } i };
@@ -60,8 +111,8 @@ impl Lifts {
                 // Pressed and released since the last frame: the stroke has to be seen started
                 // before it ends, or it would not be drawn at all.
                 self.later = all.split_off(up);
-            } else if all[up + 1..].iter().any(|e| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. })) {
-                // (Nothing but the pointer leaving needs no frame of its own.)
+            } else if all[up + 1..].iter().any(|e| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone)) {
+                // The pointer leaving, too: what is dropped lands where it still is.
                 self.later = all.split_off(up + 1);
             }
         }
@@ -84,6 +135,8 @@ pub struct Tablet {
 impl Tablet {
     /// Open the tablet on this window the first time, or close it when `on` is false.
     pub fn follow(&mut self, on: bool, frame: &eframe::Frame) {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        pen::turn_on(on);
         if !on {
             #[cfg(windows)]
             { self.imp = None }
@@ -106,7 +159,9 @@ impl Tablet {
     pub fn open(&self) -> bool {
         #[cfg(windows)]
         { self.imp.is_some() }
-        #[cfg(not(windows))]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        { pen::found() }
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         { false }
     }
     /// The tilt read by the last poll, from a tablet that has it.
@@ -119,6 +174,9 @@ impl Tablet {
     pub fn poll(&mut self) -> Vec<f32> {
         #[cfg(windows)]
         if let Some(t) = &mut self.imp { return t.poll() }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        return pen::take();
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         vec![]
     }
 }

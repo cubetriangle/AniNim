@@ -166,6 +166,8 @@ pub struct Prefs {
     /// How fast the wheel and Ctrl + middle drag zoom the viewer and the compositor, and Ctrl + middle drag
     /// the Timeline; 1 is the usual speed.
     pub zoom_speed: f32,
+    /// Two fingers on a trackpad move the view, as on a touch screen; otherwise they zoom, as a wheel.
+    pub trackpad: bool,
     /// The same for the graph editor, for its frames (x) and values (y) apart.
     pub graph_zoom: [f32; 2],
     /// Middle-button pan speed in the Timeline and the Xsheet; 1 is the usual speed.
@@ -211,7 +213,7 @@ pub struct Prefs {
     pub layers: f32,
     /// New layers, and the layers of a new document, start with their onion skin on.
     pub onion_new_layers: bool,
-    /// Read pen pressure through Wintab when the tablet driver does not use Windows Ink.
+    /// Read pen pressure through Wintab when the tablet driver does not use Windows Ink; on a Mac and Linux, read it at all.
     pub wintab: bool,
     /// Default onion skin tints: frames before, frames after.
     pub onion_tints: [[u8; 3]; 2],
@@ -250,7 +252,7 @@ impl Default for Prefs {
         Prefs {
             node_grid: false,
             version: VERSION, scale: 1.0, theme: Default::default(), accent: crate::theme::DEFAULT_ACCENT, labels: false, groups: default_groups(), pages: pages(), page: 0, cols: 0, node_tools: crate::node_editor::NodeTool::defaults(),
-            hidden_exposure: crate::timeline::EXPOSURE_OFF.iter().map(|s| s.to_string()).collect(), keys: Default::default(), preview: 300.0, layer_kind: crate::model::LevelKind::Raster, zoom_speed: 1.0, graph_zoom: [1.0, 1.0], timeline_pan: 1.0, recent: vec![], layers: 372.0, onion_new_layers: true, wintab: true, onion_tints: ONION_TINTS, peg: Default::default(), create_in_hold: false, auto_key: false, associate: true, scene_brushes: vec![], scene_erasers: vec![], eraser_brush: String::new(), size_marks: vec![], autosave: true, autosave_minutes: 2, scrub_sound: true, recent_grid: false, welcome_size: None, brush_favourites: vec![], brush_recent: vec![], addons_off: vec![], addons_trusted: vec![], python: None, gpu_effects: true, fx_open: FxOpen::AsLeft, color_advanced: false, color_reference: true, pies: Default::default(), own_pies: vec![], gone_pies: vec![], pie_style: Default::default(), quick_mix: true, quick_blends: false,
+            hidden_exposure: crate::timeline::EXPOSURE_OFF.iter().map(|s| s.to_string()).collect(), keys: Default::default(), preview: 300.0, layer_kind: crate::model::LevelKind::Raster, zoom_speed: 1.0, trackpad: true, graph_zoom: [1.0, 1.0], timeline_pan: 1.0, recent: vec![], layers: 372.0, onion_new_layers: true, wintab: true, onion_tints: ONION_TINTS, peg: Default::default(), create_in_hold: false, auto_key: false, associate: true, scene_brushes: vec![], scene_erasers: vec![], eraser_brush: String::new(), size_marks: vec![], autosave: true, autosave_minutes: 2, scrub_sound: true, recent_grid: false, welcome_size: None, brush_favourites: vec![], brush_recent: vec![], addons_off: vec![], addons_trusted: vec![], python: None, gpu_effects: true, fx_open: FxOpen::AsLeft, color_advanced: false, color_reference: true, pies: Default::default(), own_pies: vec![], gone_pies: vec![], pie_style: Default::default(), quick_mix: true, quick_blends: false,
         }
     }
 }
@@ -500,9 +502,19 @@ impl Prefs {
         Some(p.sane())
     }
     pub fn load() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        return crate::web::recall().and_then(|t| Self::parse(&t)).unwrap_or_default().sane();
+        #[cfg(not(target_arch = "wasm32"))]
         Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Self::parse(&t)).unwrap_or_default().sane()
     }
     pub fn save(&self) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        { crate::web::keep(&serde_json::to_string(self).map_err(|e| e.to_string())?); Ok(()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.write()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write(&self) -> Result<(), String> {
         let p = Self::path().ok_or("no settings folder")?;
         std::fs::create_dir_all(p.parent().unwrap_or(&p)).map_err(|e| e.to_string())?;
         std::fs::write(p, serde_json::to_string(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())

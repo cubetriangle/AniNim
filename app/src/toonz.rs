@@ -954,7 +954,7 @@ pub(crate) mod tests {
     #[ignore]
     fn open_toonz_scene() {
         let f = PathBuf::from(std::env::var("ANINIM_TNZ").expect("ANINIM_TNZ: the scene"));
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         let (p, notes) = load(&f).unwrap();
         println!("{} x {}, {} frames, {} layers, {} drawings, {:?}\n{}", p.width, p.height, p.len(), p.columns.len(), p.levels.values().map(|l| l.drawings.len()).sum::<usize>(), t.elapsed(), notes.join("\n"));
         for n in [0, p.len() / 2, p.len() - 1] { crate::render::render_frame(&p, n, 960.0 / p.width as f32, true).save_png(f.with_extension(format!("{n}.png"))).unwrap() }

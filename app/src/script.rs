@@ -78,6 +78,7 @@ pub fn run(s: &Script, func: &str, p: &Project, given: &Given) -> Result<Done, F
 }
 /// In a thread of its own, for a stack deep enough for any script.
 pub fn deep<T: Send>(go: impl FnOnce() -> Result<T, Fault> + Send) -> Result<T, Fault> {
+    if cfg!(target_arch = "wasm32") { return go() }
     let bad = |text: String| Err(Fault { line: 0, text });
     std::thread::scope(|t| match std::thread::Builder::new().name("addon".into()).stack_size(64 << 20).spawn_scoped(t, go) {
         Ok(h) => h.join().unwrap_or_else(|_| bad("the command failed inside the app".into())),

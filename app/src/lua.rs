@@ -6,7 +6,8 @@ use crate::script::{Fault, Scene, BUILT, V};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 const MAX_TEXT: usize = 1 << 20;
 /// Bytes of text, and other things (tables, their entries, functions), alive at once.

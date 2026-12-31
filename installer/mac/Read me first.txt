@@ -1,0 +1,30 @@
+Opening AniNim on a Mac
+=======================
+
+1. Drag AniNim into Applications.
+2. Take it out of quarantine. Open Terminal and paste this line:
+
+   xattr -dr com.apple.quarantine /Applications/AniNim.app
+
+3. Open AniNim.
+
+Why: AniNim is not signed with a paid Apple account. macOS puts it in
+quarantine when it is downloaded, then refuses to open it or says that it
+is damaged. It is not. Do step 2 again after installing a new version.
+
+Without Terminal: try to open AniNim, then go to System Settings >
+Privacy & Security > Open Anyway. If macOS says that AniNim is damaged,
+only the line above works.
+
+
+Ouvrir AniNim sur un Mac
+========================
+
+1. Glisse AniNim dans Applications.
+2. Retire-le de la quarantaine. Ouvre le Terminal et colle cette ligne :
+
+   xattr -dr com.apple.quarantine /Applications/AniNim.app
+
+3. Ouvre AniNim.
+
+La même chose est à refaire après l'installation d'une nouvelle version.

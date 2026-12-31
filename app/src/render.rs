@@ -238,6 +238,14 @@ pub fn render_skinned(p: &Project, frame: usize, scale: f32, background: bool, p
     pm
 }
 
+/// A frame for a file or a video, with its transparency, or on the paper, even one that does not show.
+pub fn render_out(p: &Project, frame: usize, scale: f32, alpha: bool) -> Pixmap {
+    if alpha || p.background[3] == 255 { return render_frame(p, frame, scale, !alpha) }
+    let mut p = p.clone();
+    p.background[3] = 255;
+    render_frame(&p, frame, scale, true)
+}
+
 pub fn image(pm: &Pixmap) -> ColorImage {
     ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data())
 }
@@ -596,7 +604,7 @@ impl FxCache {
         self.poll(ctx, p);
         let bare = self.skins.is_empty();
         if let Some(t) = self.frames.get(&frame).filter(|_| bare) { fxlog!("f{frame}: ready (id {:?})", t.id()); return self.show(t.clone(), pad) }
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         let key = skinned_key(p, frame, scale, paper, pad, &self.skins);
         let kt = t0.elapsed().as_secs_f32() * 1000.0;
         if let Some(t) = self.done(key, force) { fxlog!("f{frame}: same picture as before, key {key:016x} ({kt:.1} ms to tell)"); if bare { self.frames.insert(frame, t.clone()); } return self.show(t, pad) }
@@ -614,9 +622,9 @@ impl FxCache {
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let (stop, skins) = (cancel.clone(), self.skins.clone());
             let ctx2 = ctx.clone();
-            std::thread::spawn(move || {
+            crate::web::spawn(move || {
                 if stop.load(std::sync::atomic::Ordering::Relaxed) { return }
-                let t = std::time::Instant::now();
+                let t = web_time::Instant::now();
                 let img = image(&render_skinned(&scene, frame, scale, paper, pad, store.as_deref(), &skins));
                 fxlog!("f{frame}: rendered in {:.0} ms ({}x{})", t.elapsed().as_secs_f32() * 1000.0, img.size[0], img.size[1]);
                 if tx.send(img).is_ok() { ctx2.request_repaint() }
@@ -627,6 +635,10 @@ impl FxCache {
         }
         // A short wait: quick frames show at once, slow ones never hold the panels up.
         let wait = if cfg!(test) { std::time::Duration::from_secs(600) } else { std::time::Duration::from_millis(12) };
+        // In a browser the work is already done, and this wait would ask a clock that is not there.
+        #[cfg(target_arch = "wasm32")]
+        let got = { let _ = wait; self.jobs.get(&key).map(|j| j.rx.try_recv().map_err(|e| if e == std::sync::mpsc::TryRecvError::Empty { std::sync::mpsc::RecvTimeoutError::Timeout } else { std::sync::mpsc::RecvTimeoutError::Disconnected })) };
+        #[cfg(not(target_arch = "wasm32"))]
         let got = self.jobs.get(&key).map(|j| j.rx.recv_timeout(wait));
         match got {
             Some(Ok(img)) => {
@@ -744,6 +756,8 @@ impl FxCache {
         }
         fxlog!("ahead: from f{from} in {a}..={b}, room {room}, to render {:?}", todo.iter().map(|t| t.0).collect::<Vec<_>>());
         if todo.is_empty() { return }
+        // No threads in a browser: one frame at a time, or the page would stand still for them all.
+        if cfg!(target_arch = "wasm32") { todo.truncate(1) }
         let (tx, rx) = std::sync::mpsc::channel();
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let next = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -751,12 +765,12 @@ impl FxCache {
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).clamp(1, 4);
         for _ in 0..threads {
             let (tx, cancel, next, todo, scene, store) = (tx.clone(), cancel.clone(), next.clone(), todo.clone(), scene.clone(), self.store.clone());
-            std::thread::spawn(move || {
+            crate::web::spawn(move || {
                 use std::sync::atomic::Ordering::Relaxed;
                 // In order, so playback finds the next frame first.
                 while !cancel.load(Relaxed) {
                     let Some(&(f, key)) = todo.get(next.fetch_add(1, Relaxed)) else { break };
-                    let t = std::time::Instant::now();
+                    let t = web_time::Instant::now();
                     let img = image(&render_kept(&scene, f, scale, paper, pad, Some(&store)));
                     fxlog!("ahead: f{f} rendered in {:.0} ms", t.elapsed().as_secs_f32() * 1000.0);
                     if tx.send((f, key, img)).is_err() { break }
@@ -951,7 +965,7 @@ mod tests {
     /// Plays `frames` through the viewer as the app does, waiting for each frame to be ready.
     fn play(fx: &mut FxCache, ctx: &egui::Context, p: &Project, frames: impl Iterator<Item = usize>, range: (usize, usize)) {
         for f in frames {
-            let t0 = std::time::Instant::now();
+            let t0 = web_time::Instant::now();
             loop {
                 let _ = ctx.run(Default::default(), |ctx| { fx.set_play(Some(range)); fx.get(ctx, p, f, 1.0, true, false, 0.0); fx.load_ahead(p, f, range); });
                 if fx.has(f) { break }
@@ -1022,7 +1036,7 @@ mod tests {
         let mut fx = FxCache::default();
         play(&mut fx, &ctx, &p, 0..12, (0, 11));
         // Let what is rendering ahead come in.
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         while fx.loading() && t0.elapsed().as_secs() < 20 { let _ = ctx.run(Default::default(), |ctx| { fx.get(ctx, &p, 11, 1.0, true, false, 0.0); }); std::thread::sleep(std::time::Duration::from_millis(2)) }
         assert!((0..12).all(|f| fx.has(f)), "every frame still there");
         assert_eq!(fx.pictures(), 12);
@@ -1037,7 +1051,7 @@ mod tests {
         assert!(fx.pictures() <= 5, "within the budget: {}", fx.pictures());
         assert!(fx.has(11), "the frame shown is kept");
         // What is rendered ahead comes in: the frames played next, past the loop's end.
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         while fx.loading() && t0.elapsed().as_secs() < 20 { let _ = ctx.run(Default::default(), |ctx| { fx.set_play(Some((0, 11))); fx.get(ctx, &p, 11, 1.0, true, false, 0.0); }); std::thread::sleep(std::time::Duration::from_millis(2)) }
         let kept: Vec<usize> = (0..12).filter(|f| fx.has(*f)).collect();
         assert!(fx.has(0) && fx.has(1) && fx.has(2), "the frames played next are ready: {kept:?}");
@@ -1055,7 +1069,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut fx = FxCache::default();
         play(&mut fx, &ctx, &p, 0..8, (0, 7));
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         while fx.loading() && t0.elapsed().as_secs() < 20 { let _ = ctx.run(Default::default(), |ctx| { fx.set_play(Some((0, 7))); fx.get(ctx, &p, 7, 1.0, true, false, 0.0); }); std::thread::sleep(std::time::Duration::from_millis(2)) }
         assert!((0..8).all(|f| fx.has(f)));
         // Zoomed out step by step as it plays: another resolution and margin wanted each time.

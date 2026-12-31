@@ -93,6 +93,9 @@ pub struct Studio {
     pub export: Option<ExportOptions>,
     /// Export settings last used, offered again next time.
     pub last_export: Option<ExportOptions>,
+    /// The scene as the browser was given it to save.
+    #[cfg(target_arch = "wasm32")]
+    saving: Option<Project>,
     pub job: Option<Job>,
     /// How the last export ended, until its window is closed.
     pub exported: Option<Result<String, String>>,
@@ -127,6 +130,8 @@ impl Studio {
             tool: Tool::Brush, color: [0, 0, 0, 255], style: 0, style_seen: None, level_styles: Default::default(), brushes, brush, rubber: brush, sizing: None, tool_mem: Default::default(), mem_tool: Tool::Brush, eraser: EraserSet::default(), ctrl_erase: false, layer_size: None, opt: Opts::default(), pal: PaletteUi::default(), simulate_pressure: false, create_in_hold: false, playing: false, loop_play: true,
             ping_pong: false, real_fps: 0.0, play_time: 0.0, just_played: false, pie: Default::default(), play_back: false, status: String::new(), view: View::default(), prefs: Prefs::default(), show_prefs: false, prefs_capture: false, insets: [0.0; 4],
             sheet: Sheet::default(), curves: CurveEd::default(), nodes: NodeEd::default(), brush_ui: BrushUi::default(), addons: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            saving: None,
             export: None, last_export: None, job: None, exported: None, setup: None, ask: None, left_out: None, apply: None, apply_job: None, quit: false, auto: Default::default(), recover: false, again: Default::default(), undo: vec![], redo: vec![], path: None,
         }
     }
@@ -448,6 +453,25 @@ impl Studio {
         let g = &self.project.graph;
         self.nodes.sel.retain(|n| g.node(*n).is_some());
     }
+    /// Does what the fingers on the screen asked for.
+    pub fn fingers(&mut self, ctx: &egui::Context, t: &mut crate::touch::Touches, pad: Option<crate::touch::Nav>) {
+        use crate::touch::Said;
+        match t.said() {
+            // As with Ctrl + Z: not under a window that waits for an answer.
+            Some(Said::Undo) if !self.modal() => self.undo(),
+            Some(Said::Redo) if !self.modal() => self.redo(),
+            Some(Said::LetGo) => self.drop_stroke(),
+            _ => {}
+        }
+        (self.view.nav, self.view.fingers) = (t.nav().or(pad), t.several());
+        // Lists and the Xsheet scroll with them; the views that zoom read `nav` instead.
+        if let Some(n) = self.view.nav { ctx.input_mut(|i| i.smooth_scroll_delta = n.shift) } else if t.scroll() != egui::Vec2::ZERO { ctx.input_mut(|i| i.smooth_scroll_delta = t.scroll()) }
+    }
+    /// What the pointer was doing on the canvas is let go, as if it had not begun.
+    pub fn drop_stroke(&mut self) {
+        if !self.view.let_go_act() { return }
+        if self.project != self.committed { let p = self.committed.clone(); self.restore(p) }
+    }
     pub fn undo(&mut self) {
         canvas::finish_text(self);
         canvas::drop_float(self);
@@ -493,7 +517,8 @@ impl Studio {
         match then {
             Then::Quit => self.quit = true,
             Then::New => self.setup = Some(Setup::of(&self.project, Purpose::New)),
-            Then::Open(p) => if let Some(p) = p.or_else(|| rfd::FileDialog::new().add_filter("Scenes", &SCENES).add_filter("AniNim", &crate::assoc::EXTENSIONS).add_filter("Tahoma2D, OpenToonz", &[crate::toonz::EXTENSION]).pick_file()) { self.load(p) },
+            Then::Open(Some(p)) => self.load(p),
+            Then::Open(None) => crate::web::pick(self, &[("Scenes", &SCENES), ("AniNim", &crate::assoc::EXTENSIONS), ("Tahoma2D, OpenToonz", &[crate::toonz::EXTENSION]), ("Saved in a browser", &[crate::io::PACKED])], false, |st, l| if let Some(p) = l.into_iter().next() { st.load(p) }),
             Then::Recover(f) => self.open_copy(&f),
         }
     }
@@ -528,9 +553,16 @@ impl Studio {
                 pr.graph.sync_addons();
                 let lost = media::relocate(&mut pr, &p);
                 self.status = match lost.iter().next() { Some(f) => format!("{} linked file(s) not found, such as {}", lost.len(), f.display()), None => format!("Opened {}", p.display()) };
-                self.prefs.remember(&p);
-                self.replace(pr, Some(p));
-                self.restore_scene();
+                // One made in a browser, or open in one, has no file to be written again.
+                if crate::io::is_packed(&p) || cfg!(target_arch = "wasm32") {
+                    self.replace(pr, None);
+                    self.restore_scene();
+                    if cfg!(not(target_arch = "wasm32")) { self.saved = Project::new() }
+                } else {
+                    self.prefs.remember(&p);
+                    self.replace(pr, Some(p));
+                    self.restore_scene();
+                }
                 self.setup = None;
             }
             Err(e) => self.status = format!("Could not open {}: {e}", p.display()),
@@ -643,6 +675,7 @@ impl Studio {
             o.path = dir.join(format!("{}.{}", self.project.name, o.format.ext()));
         }
         if self.last_export.is_none() { o.fps = self.project.fps }
+        o.transparent |= self.project.background[3] == 0;
         self.export = Some(o);
     }
     pub fn open(&mut self) { self.guard(Then::Open(None)) }
@@ -650,10 +683,41 @@ impl Studio {
     pub fn save(&mut self, ask: bool) -> bool {
         canvas::finish_text(self);
         canvas::drop_float(self);
+        #[cfg(target_arch = "wasm32")]
+        { let _ = ask; self.hand_over(); false }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.write(ask)
+    }
+    /// The browser asks where the scene goes, and answers later.
+    #[cfg(target_arch = "wasm32")]
+    fn hand_over(&mut self) {
+        self.keep_scene();
+        self.project.trim();
+        match io::pack(&self.project) {
+            Ok(b) => { self.saving = Some(self.project.clone()); self.status = "Saving…".into(); crate::web::save(&format!("{}.{}.{}", self.project.name, crate::assoc::EXTENSIONS[0], io::PACKED), &b) }
+            Err(e) => self.status = format!("Save failed: {e}"),
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn saved_by_browser(&mut self, r: Result<(), String>) {
+        let Some(p) = self.saving.take() else { return };
+        match r {
+            Ok(()) => {
+                self.status = format!("Saved {}", p.name);
+                self.saved = p;
+                self.auto.clear();
+                // What waited for it goes on.
+                if let Some(then) = self.ask.take() { self.proceed(then) }
+            }
+            Err(e) => self.status = format!("Not saved: {e}"),
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write(&mut self, ask: bool) -> bool {
         let path = match &self.path {
             Some(p) if !ask => p.clone(),
             // New scenes are .anm; an older .t2rs opened here is saved where it is.
-            _ => match rfd::FileDialog::new().add_filter("AniNim scene", &crate::assoc::EXTENSIONS[..1]).set_file_name(format!("{}.{}", self.project.name, crate::assoc::EXTENSIONS[0])).save_file() {
+            _ => match crate::web::FileDialog::new().add_filter("AniNim scene", &crate::assoc::EXTENSIONS[..1]).set_file_name(format!("{}.{}", self.project.name, crate::assoc::EXTENSIONS[0])).save_file() {
                 Some(p) => p,
                 None => return false,
             },
@@ -668,8 +732,7 @@ impl Studio {
     }
     pub fn import_dialog(&mut self) {
         let all: Vec<&str> = media::IMAGES.iter().chain(&media::VIDEOS).chain(&media::SOUNDS).copied().collect();
-        let d = rfd::FileDialog::new().add_filter("Images, video, sound", &all).add_filter("Images", &media::IMAGES).add_filter("Video", &media::VIDEOS).add_filter("Sound", &media::SOUNDS);
-        if let Some(files) = d.pick_files() { self.import(&files) }
+        crate::web::pick(self, &[("Images, video, sound", &all), ("Images", &media::IMAGES), ("Video", &media::VIDEOS), ("Sound", &media::SOUNDS)], true, |st, l| st.import(&l));
     }
     /// Images go into consecutive frames of a raster layer, videos on layers of their own, sounds
     /// on sound tracks. Everything starts at the playhead.
@@ -717,10 +780,20 @@ impl Studio {
 /// Every kind of scene File > Open reads.
 const SCENES: [&str; 3] = [crate::assoc::EXTENSIONS[0], crate::assoc::EXTENSIONS[1], crate::toonz::EXTENSION];
 
-pub struct App { st: Studio, ws: Workspace, closing: bool, title: String, prefs_saved: Prefs, tap: crate::shortcuts::Tap, sound: media::Playback, dpi: crate::dpi::Steady, lifts: crate::tablet::Lifts, tablet: crate::tablet::Tablet, brushes_saved: Vec<crate::brush_engine::Brush>, brush_check: f64, icons_set: bool }
+pub struct App { st: Studio, ws: Workspace, closing: bool, title: String, prefs_saved: Prefs, tap: crate::shortcuts::Tap, sound: media::Playback, dpi: crate::dpi::Steady, lifts: crate::tablet::Lifts, tablet: crate::tablet::Tablet, brushes_saved: Vec<crate::brush_engine::Brush>, brush_check: f64, icons_set: bool, touches: crate::touch::Touches, pad: crate::trackpad::Pad }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        crate::web::start(&cc.egui_ctx);
+        #[cfg(target_os = "macos")]
+        crate::mac_touch::start(cc);
+        #[cfg(target_os = "macos")]
+        crate::mac_window::start(cc);
+        #[cfg(any(windows, target_os = "linux"))]
+        crate::trackpad::bin::start(&cc.egui_ctx);
+        #[cfg(target_os = "linux")]
+        crate::linux_pad::start(cc);
         crate::loading::place(cc);
         theme::apply(&cc.egui_ctx);
         let mut st = Studio::new();
@@ -728,7 +801,7 @@ impl App {
         st.prefs = Prefs::load();
         st.restore_eraser();
         // Effects on the graphics card the window draws with, when it has one.
-        if let Some(rs) = &cc.wgpu_render_state { crate::gpu_fx::install(rs.device.clone(), rs.queue.clone()); crate::gpu_view::install(rs) }
+        if let Some(rs) = cc.wgpu_render_state.as_ref().filter(|_| !cfg!(target_arch = "wasm32")) { crate::gpu_fx::install(rs.device.clone(), rs.queue.clone()); crate::gpu_view::install(rs) }
         crate::gpu_fx::set_enabled(st.prefs.gpu_effects);
         crate::addons::reload(&mut st);
         st.begin(Project::new());
@@ -738,6 +811,9 @@ impl App {
         // Scenes open here with a double click, with their icon.
         if st.prefs.associate { if let Err(e) = crate::assoc::register() { st.status = format!("Scene files not associated: {e}") } }
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        // A longer press is a right click, not a click as well.
+        #[cfg(any(target_arch = "wasm32", target_os = "macos"))]
+        cc.egui_ctx.options_mut(|o| o.input_options.max_click_duration = crate::touch::LONG - 0.05);
         st.status = match &cc.wgpu_render_state {
             Some(r) => { let i = r.adapter.get_info(); format!("{} ({:?})", i.name, i.backend) }
             None => "OpenGL".into(),
@@ -748,7 +824,7 @@ impl App {
         if st.path.is_none() { st.setup = Some(Setup::of(&st.project, Purpose::Splash)) }
         if let Some(d) = crate::prefs::data_dir() { st.auto.start(d.join("autosave")) }
         st.recover = !st.auto.found.is_empty();
-        App { prefs_saved: st.prefs.clone(), brushes_saved: st.brushes.clone(), brush_check: 0.0, icons_set: false, st, ws: Workspace::new(), closing: false, title: String::new(), tap: Default::default(), sound: Default::default(), dpi: Default::default(), lifts: Default::default(), tablet: Default::default() }
+        App { prefs_saved: st.prefs.clone(), brushes_saved: st.brushes.clone(), brush_check: 0.0, icons_set: false, st, ws: Workspace::new(), closing: false, title: String::new(), tap: Default::default(), sound: Default::default(), dpi: Default::default(), lifts: Default::default(), tablet: Default::default(), touches: Default::default(), pad: Default::default() }
     }
 
     /// Clipboard: the canvas, the curve editor and the sheet each own it in turn.
@@ -838,9 +914,27 @@ pub(crate) fn menu(ui: &mut Ui, st: &mut Studio, reset: &mut bool) {
 }
 
 impl eframe::App for App {
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) { self.dpi.hook(ctx, raw); self.lifts.hook(raw) }
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.dpi.hook(ctx, raw);
+        #[cfg(target_os = "macos")]
+        crate::mac_touch::hook(ctx, raw);
+        #[cfg(target_os = "macos")]
+        crate::mac_window::hook(ctx, raw);
+        #[cfg(any(windows, target_os = "linux"))]
+        crate::trackpad::bin::turn_on(self.st.prefs.trackpad);
+        #[cfg(target_os = "linux")]
+        crate::linux_pen::hook(ctx, raw);
+        let told = crate::trackpad::told();
+        if self.st.prefs.trackpad && !cfg!(target_arch = "wasm32") { self.pad.hook(raw, ctx.pointer_latest_pos(), ctx.options(|o| o.line_scroll_speed), self.st.prefs.zoom_speed, told) } else { self.pad = Default::default() }
+        self.touches.hook(raw, self.lifts.waiting(), |p| crate::widgets::list_at(ctx, p));
+        self.lifts.hook(raw)
+    }
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         crate::loading::frame(ctx, frame);
+        self.st.fingers(ctx, &mut self.touches, self.pad.nav());
+        #[cfg(target_arch = "wasm32")]
+        crate::web::arrived(&mut self.st);
+        if let Some(s) = self.touches.wait(ctx.input(|i| i.time)) { ctx.request_repaint_after(std::time::Duration::from_secs_f64(s)) }
         if !self.icons_set { self.icons_set = true; crate::logo::set_window_icons(frame); crate::dpi::calm_moves(frame) }
         // Pen pressure from Wintab, for tablets whose driver does not use Windows Ink.
         self.tablet.follow(self.st.prefs.wintab, frame);
@@ -874,7 +968,7 @@ impl eframe::App for App {
         self.sound.follow(ctx, &self.st.project, self.st.frame, self.st.playing, !self.st.play_back);
         let z = ctx.zoom_factor();
         let native = ctx.screen_rect().size() * z;
-        let want = crate::prefs::effective_scale(self.st.prefs.scale, [native.x, native.y], crate::areas::MIN_SIZE);
+        let want = crate::prefs::effective_scale(self.st.prefs.scale, [native.x, native.y], crate::areas::LEAST);
         // Never mid-gesture: the layout would move under the pointer. A scale held through a drag
         // across monitors is let go here, once the buttons are up.
         self.st.note_brush();
@@ -913,6 +1007,8 @@ impl eframe::App for App {
         }
         let held = ctx.input(|i| i.pointer.any_down());
         if let Some(s) = self.st.autosave(now, held) { ctx.request_repaint_after(std::time::Duration::from_secs_f64(s)) }
+        #[cfg(target_os = "linux")]
+        crate::linux_pen::cursor(ctx.output(|o| o.cursor_icon));
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) { self.keep_brushes(); self.st.auto.close() }
 }
@@ -939,6 +1035,133 @@ mod tests {
         let (sent, freed) = (painter.find(".submit(user_cmd_bufs").unwrap(), painter.find("renderer.free_texture(id)").unwrap());
         assert!(sent < freed && painter.matches("free_texture(id)").count() == 1);
         assert!(include_str!("../Cargo.toml").contains("egui-wgpu = { path = \"vendor/egui-wgpu\" }"));
+    }
+    /// Fingers on the canvas, as a Linux or a browser window gives them: no force.
+    #[cfg(not(windows))]
+    #[test]
+    fn fingers_undo_redo_and_move_the_canvas() {
+        use egui::{pos2, Event, TouchPhase::{self, *}};
+        let (mut st, mut b) = (Studio::new(), Bench::new());
+        let mut f = |st: &mut Studio, e: Vec<Event>| { b.frame(st, Editor::Viewport, e); if !st.view.gesture() { st.commit() } };
+        let t = |id: u64, phase: TouchPhase, x: f32, y: f32| Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos: pos2(x, y), force: None };
+        for _ in 0..3 { f(&mut st, vec![]) }
+        // A stroke of one finger.
+        f(&mut st, vec![t(1, Start, 500.0, 400.0)]);
+        for i in 1..20 { f(&mut st, vec![t(1, Move, 500.0 + 8.0 * i as f32, 400.0)]) }
+        f(&mut st, vec![t(1, End, 652.0, 400.0)]);
+        for _ in 0..4 { f(&mut st, vec![]) }
+        let drawn = st.project.clone();
+        assert!(drawn.drawing(0, 0).is_some() && st.undo.len() == 1, "one stroke, {} steps", st.undo.len());
+        let tap = |st: &mut Studio, f: &mut dyn FnMut(&mut Studio, Vec<Event>), n: u64, gap: usize| {
+            for i in 0..n { f(st, vec![t(i, Start, 500.0 + 60.0 * i as f32, 300.0)]); if i + 1 < n { for _ in 0..gap { f(st, vec![]) } } }
+            for i in 0..n { f(st, vec![t(i, End, 500.0 + 60.0 * i as f32, 300.0)]) }
+            for _ in 0..5 { f(st, vec![]) }
+        };
+        // Together, then with a second finger so late that a stroke had begun: no trace of it.
+        for gap in [0, 12] {
+            tap(&mut st, &mut f, 2, gap);
+            assert!(st.project.drawing(0, 0).is_none() && st.undo.is_empty(), "undone, gap {gap}");
+            tap(&mut st, &mut f, 3, 0);
+            assert!(st.project == drawn && st.redo.is_empty(), "redone, gap {gap}");
+        }
+        // Two fingers: what is between them follows, and nothing is drawn.
+        let (pan, zoom) = (st.view.pan, st.view.zoom);
+        f(&mut st, vec![t(1, Start, 400.0, 300.0), t(2, Start, 600.0, 300.0)]);
+        for i in 1..=40 { let i = i as f32; f(&mut st, vec![t(1, Move, 400.0 - i, 300.0 + 2.0 * i), t(2, Move, 600.0 + i, 300.0 + 2.0 * i)]) }
+        assert!(st.view.zoom > zoom * 1.25 && st.view.pan.y > pan.y + 30.0 && st.view.rot == 0.0, "{} {:?}", st.view.zoom, st.view.pan);
+        for i in 0..=60 { let (s, c) = (i as f32).to_radians().sin_cos(); f(&mut st, vec![t(1, Move, 500.0 - 140.0 * c, 380.0 - 140.0 * s), t(2, Move, 500.0 + 140.0 * c, 380.0 + 140.0 * s)]) }
+        assert!((50.0..60.1).contains(&st.view.rot), "{}", st.view.rot);
+        f(&mut st, vec![t(1, End, 0.0, 0.0), t(2, End, 0.0, 0.0)]);
+        for _ in 0..4 { f(&mut st, vec![]) }
+        assert!(st.project == drawn, "nothing drawn");
+        // The point under the middle of the fingers stays there.
+        let at = egui::vec2(120.0, -40.0);
+        let of = |v: &canvas::View| { let (s, c) = v.rot.to_radians().sin_cos(); let d = (at - v.pan) / v.zoom; egui::vec2(d.x * c + d.y * s, d.y * c - d.x * s) };
+        let before = of(&st.view);
+        st.view.follow(&crate::touch::Nav { middle: Default::default(), shift: Default::default(), zoom: 1.7, turn: 0.6, fit: false }, at);
+        assert!((of(&st.view) - before).length() < 0.01);
+        // A quick pinch: upright, centred, all of it.
+        f(&mut st, vec![t(1, Start, 400.0, 300.0), t(2, Start, 600.0, 300.0)]);
+        for i in 1..=8 { let i = i as f32 * 9.0; f(&mut st, vec![t(1, Move, 400.0 + i, 300.0), t(2, Move, 600.0 - i, 300.0)]) }
+        f(&mut st, vec![t(1, End, 472.0, 300.0), t(2, End, 528.0, 300.0)]);
+        for _ in 0..25 { f(&mut st, vec![]) }
+        assert!((st.view.zoom - zoom).abs() < 1e-4 && st.view.pan == pan && st.view.rot == 0.0 && st.project == drawn, "{} {:?}", st.view.zoom, st.view.pan);
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn two_fingers_move_and_zoom_every_view() {
+        use egui::{pos2, vec2, Event, TouchPhase::{self, *}};
+        let (mut st, mut b) = (Studio::new(), Bench::new());
+        let t = |id: u64, phase: TouchPhase, x: f32, y: f32| Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos: pos2(x, y), force: None };
+        // Both fingers by the same way, or apart by `open` a side, in 40 frames.
+        let slide = |b: &mut Bench, st: &mut Studio, tab: Editor, by: egui::Vec2, open: f32, frames: usize| {
+            for _ in 0..3 { b.frame(st, tab, vec![]) }
+            b.frame(st, tab, vec![t(1, Start, 700.0, 400.0), t(2, Start, 900.0, 400.0)]);
+            for i in 1..=frames { let k = i as f32 / frames as f32; b.frame(st, tab, vec![t(1, Move, 700.0 + (by.x - open) * k, 400.0 + by.y * k), t(2, Move, 900.0 + (by.x + open) * k, 400.0 + by.y * k)]) }
+            b.frame(st, tab, vec![t(1, End, 0.0, 0.0), t(2, End, 0.0, 0.0)]);
+            for _ in 0..4 { b.frame(st, tab, vec![]) }
+        };
+        let near = |a: egui::Vec2, b: egui::Vec2| (a - b).length() < 20.0;
+        // The compositor: moved as the fingers do, zoomed, whole again.
+        slide(&mut b, &mut st, Editor::Nodes, vec2(0.0, 0.0), 0.0, 1);
+        let (pan, zoom) = st.nodes.view();
+        slide(&mut b, &mut st, Editor::Nodes, vec2(90.0, -60.0), 0.0, 40);
+        let (moved, same) = st.nodes.view();
+        assert!(near(moved - pan, vec2(90.0, -60.0)) && same == zoom, "{:?}", moved - pan);
+        slide(&mut b, &mut st, Editor::Nodes, vec2(0.0, 0.0), 80.0, 40);
+        assert!(st.nodes.view().1 > zoom * 1.3);
+        slide(&mut b, &mut st, Editor::Nodes, vec2(0.0, 0.0), -70.0, 8);
+        assert_eq!(st.nodes.view(), (pan, zoom), "whole again");
+        // A quick finger links two nodes, landing and lifting a little beside the sockets.
+        let merge = st.project.graph.nodes.iter().find(|n| n.kind == crate::node_fx::Kind::Merge).unwrap().id;
+        let obj = st.obj;
+        let blur = st.project.graph.add_fx(obj, crate::node_fx::Kind::Gaussian).unwrap();
+        st.project.graph.unlink(|l| l.from == blur || l.to == blur);
+        for _ in 0..3 { b.frame(&mut st, Editor::Nodes, vec![]) }
+        let ends = crate::node_editor::ends_for_test(&st, blur, merge);
+        let (a, z) = (ends.0 + vec2(13.0, 6.0), ends.1 + vec2(-14.0, 5.0));
+        b.frame(&mut st, Editor::Nodes, vec![t(1, Start, a.x, a.y)]);
+        for i in 1..=5 { let q = a + (z - a) * (i as f32 / 5.0); b.frame(&mut st, Editor::Nodes, vec![t(1, Move, q.x, q.y)]) }
+        b.frame(&mut st, Editor::Nodes, vec![t(1, End, z.x, z.y)]);
+        for _ in 0..5 { b.frame(&mut st, Editor::Nodes, vec![]) }
+        assert!(st.project.graph.links.iter().any(|l| l.from == blur && l.to == merge), "linked by a finger");
+        // So does a pen, wherever the nodes are in the panel, and let go beside them it does not.
+        // As the window gives it: the touch, then the pointer it makes.
+        let pen = |phase: TouchPhase, q: egui::Pos2, force: f32| {
+            let press = |pressed| Event::PointerButton { pos: q, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+            let mut v = vec![Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(7), phase, pos: q, force: Some(force) }];
+            v.extend(match phase { Start => vec![Event::PointerMoved(q), press(true)], Move => vec![Event::PointerMoved(q)], _ => vec![press(false), Event::PointerGone] });
+            v
+        };
+        for by in [vec2(-230.0, 90.0), vec2(230.0, -90.0)] {
+            st.nodes.look(pan + by, zoom);
+            for back in [false, true] {
+                st.project.graph.unlink(|l| l.from == blur || l.to == blur);
+                for _ in 0..3 { b.frame(&mut st, Editor::Nodes, vec![]) }
+                let ends = crate::node_editor::ends_for_test(&st, blur, merge);
+                let (a, z) = if back { (ends.0, ends.0 + vec2(0.0, -95.0)) } else { ends };
+                b.frame(&mut st, Editor::Nodes, pen(Start, a, 0.3));
+                for i in 1..=5 { b.frame(&mut st, Editor::Nodes, pen(Move, a + (z - a) * (i as f32 / 5.0), 0.4)) }
+                b.frame(&mut st, Editor::Nodes, pen(End, z, 0.0));
+                for _ in 0..5 { b.frame(&mut st, Editor::Nodes, vec![]) }
+                assert_eq!(st.project.graph.links.iter().any(|l| l.from == blur && l.to == merge), !back, "linked by a pen, {by:?} {back}");
+            }
+        }
+        // The Timeline: frames wider, and the one between the fingers stays there.
+        slide(&mut b, &mut st, Editor::Timeline, vec2(0.0, 0.0), 0.0, 1);
+        let (w, frame) = (st.sheet.cell_w, |st: &Studio, x: f32| (x - st.sheet.origin()) / st.sheet.cell_w);
+        let at = frame(&st, 800.0);
+        slide(&mut b, &mut st, Editor::Timeline, vec2(0.0, 0.0), 80.0, 40);
+        assert!(st.sheet.cell_w > w * 1.3 && (frame(&st, 800.0) - at).abs() < 1.5, "{} {}", at, frame(&st, 800.0));
+        let (w, x) = (st.sheet.cell_w, st.sheet.origin());
+        slide(&mut b, &mut st, Editor::Timeline, vec2(-150.0, 0.0), 0.0, 40);
+        assert!((st.sheet.origin() - x + 150.0).abs() < 20.0 && (st.sheet.cell_w - w).abs() < 0.01, "{}", st.sheet.origin() - x);
+        // The Graph Editor.
+        slide(&mut b, &mut st, Editor::Graph, vec2(0.0, 0.0), 0.0, 1);
+        let (c, s) = (st.curves.center, st.curves.scale);
+        slide(&mut b, &mut st, Editor::Graph, vec2(100.0, 50.0), 0.0, 40);
+        let (c1, s1) = (st.curves.center, st.curves.scale);
+        assert!(s == s1 && near(vec2((c.0 - c1.0) * s.0, (c1.1 - c.1) * s.1), vec2(100.0, 50.0)), "{c:?} {c1:?} {s:?}");
     }
     #[test]
     fn undo_redo_restores_pixels() {
@@ -1004,9 +1227,9 @@ mod tests {
 
     // ------------------------------------------------ headless UI runs: real events, no GPU
 
-    struct Bench { ctx: egui::Context, t: f64, mods: Modifiers, lifts: crate::tablet::Lifts }
+    struct Bench { ctx: egui::Context, t: f64, mods: Modifiers, lifts: crate::tablet::Lifts, touches: crate::touch::Touches, pad: crate::trackpad::Pad }
     impl Bench {
-        fn new() -> Self { let ctx = egui::Context::default(); theme::apply(&ctx); Bench { ctx, t: 0.0, mods: Modifiers::NONE, lifts: Default::default() } }
+        fn new() -> Self { let ctx = egui::Context::default(); theme::apply(&ctx); Bench { ctx, t: 0.0, mods: Modifiers::NONE, lifts: Default::default(), touches: Default::default(), pad: Default::default() } }
         fn frame(&mut self, st: &mut Studio, tab: Editor, events: Vec<egui::Event>) {
             self.t += 0.016;
             let mut input = egui::RawInput {
@@ -1014,9 +1237,13 @@ mod tests {
                 time: Some(self.t), events, modifiers: self.mods, ..Default::default()
             };
             // As the app does.
+            self.pad.hook(&mut input, self.ctx.pointer_latest_pos(), 40.0, 1.0, Default::default());
+            self.touches.hook(&mut input, self.lifts.waiting(), |p| crate::widgets::list_at(&self.ctx, p));
             self.lifts.hook(&mut input);
             st.view.later_moves = self.lifts.moves();
+            let (touches, pad) = (&mut self.touches, self.pad.nav());
             let _ = self.ctx.run(input, |ctx| {
+                st.fingers(ctx, touches, pad);
                 egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| crate::areas::content(ui, tab, st));
                 timeline::loop_window(ctx, st);
             });
@@ -1042,6 +1269,62 @@ mod tests {
         match st.project.drawing(st.col, st.frame) { Some(Drawing::Raster(r)) => r.px.full().chunks(4).filter(|p| p[3] > 0).count(), _ => 0 }
     }
 
+    /// Two fingers on a trackpad move every view, a pinch zooms it, and the wheel of a mouse still zooms.
+    #[test]
+    fn a_trackpad_moves_and_zooms_every_panel() {
+        let wheel = |unit, x, y, modifiers| egui::Event::MouseWheel { unit, delta: egui::vec2(x, y), modifiers };
+        let two = |x, y| wheel(egui::MouseWheelUnit::Point, x, y, Modifiers::NONE);
+        let at = egui::Event::PointerMoved(egui::pos2(700.0, 500.0));
+        let go = |b: &mut Bench, st: &mut Studio, tab, e: Vec<egui::Event>| { for _ in 0..3 { b.frame(st, tab, vec![at.clone()]) } b.frame(st, tab, e); b.frame(st, tab, vec![]) };
+        let (mut st, mut b) = (Studio::new(), Bench::new());
+        go(&mut b, &mut st, Editor::Viewport, vec![]);
+        let (pan, zoom) = (st.view.pan, st.view.zoom);
+        go(&mut b, &mut st, Editor::Viewport, vec![two(30.0, -20.0)]);
+        assert!((st.view.pan - pan - egui::vec2(30.0, -20.0)).length() < 0.01 && st.view.zoom == zoom, "{pan:?} {:?} {zoom} {}", st.view.pan, st.view.zoom);
+        go(&mut b, &mut st, Editor::Viewport, vec![egui::Event::Zoom(1.5)]);
+        assert!((st.view.zoom / zoom - 1.5).abs() < 0.01);
+        go(&mut b, &mut st, Editor::Viewport, vec![wheel(egui::MouseWheelUnit::Point, 50.0, 0.0, Modifiers::ALT)]);
+        assert!(st.view.rot > 5.0);
+        let zoom = st.view.zoom;
+        b.t += 1.0;
+        go(&mut b, &mut st, Editor::Viewport, vec![wheel(egui::MouseWheelUnit::Line, 0.0, 2.0, Modifiers::NONE)]);
+        assert!(st.view.zoom > zoom, "the wheel of a mouse");
+        // The Graph Editor.
+        st.project.objects[1].channels[0].set_key(0.0, 0.0);
+        st.project.objects[1].channels[0].set_key(20.0, 80.0);
+        go(&mut b, &mut st, Editor::Graph, vec![]);
+        for _ in 0..90 { b.frame(&mut st, Editor::Graph, vec![]) }
+        let (c, s) = st.curves.view();
+        go(&mut b, &mut st, Editor::Graph, vec![two(40.0, 0.0)]);
+        let v = st.curves.view();
+        assert!((c.0 - v.0.0 - 40.0 / s.0).abs() < 1e-2 && v.1 == s, "{c:?} {v:?}");
+        go(&mut b, &mut st, Editor::Graph, vec![egui::Event::Zoom(2.0)]);
+        assert!((st.curves.view().1.0 / s.0 - 2.0).abs() < 1e-2);
+        // The nodes.
+        go(&mut b, &mut st, Editor::Nodes, vec![]);
+        for _ in 0..90 { b.frame(&mut st, Editor::Nodes, vec![]) }
+        let (pan, zoom) = (st.nodes.pan, st.nodes.zoom);
+        go(&mut b, &mut st, Editor::Nodes, vec![two(-25.0, 15.0)]);
+        assert!((st.nodes.pan - pan - egui::vec2(-25.0, 15.0)).length() < 0.01);
+        go(&mut b, &mut st, Editor::Nodes, vec![egui::Event::Zoom(1.2)]);
+        assert!((st.nodes.zoom / zoom - 1.2).abs() < 0.01);
+        // The frames of the Timeline and of the Xsheet.
+        for tab in [Editor::Timeline, Editor::Xsheet] {
+            st.sheet.cell_w = 16.0;
+            go(&mut b, &mut st, tab, vec![]);
+            go(&mut b, &mut st, tab, vec![egui::Event::Zoom(1.4)]);
+            assert!((st.sheet.cell_w / 16.0 - 1.4).abs() < 0.02, "{tab:?} {}", st.sheet.cell_w);
+        }
+    }
+    #[test]
+    fn text_is_painted_on_a_raster_layer() {
+        let (mut st, mut b) = (Studio::new(), Bench::new());
+        st.tool = crate::tools::Tool::Type;
+        b.drag(&mut st, Editor::Viewport, (500.0, 400.0), (500.0, 400.0));
+        b.frame(&mut st, Editor::Viewport, vec![egui::Event::Text("Hi".into())]);
+        b.key(&mut st, Editor::Viewport, (900.0, 600.0), Key::Escape, Modifiers::NONE);
+        assert!(!st.modal() && inked(&st) > 1000, "{}", inked(&st));
+    }
     #[test]
     fn pen_drag_draws_and_undoes() {
         let (mut st, mut b) = (Studio::new(), Bench::new());
@@ -5381,7 +5664,7 @@ mod tests {
     #[test]
     #[ignore]
     fn timings() {
-        use std::time::Instant;
+        use web_time::Instant;
         let ms = |t: Instant, n: usize| t.elapsed().as_secs_f64() * 1000.0 / n as f64;
         // Idle frames of each page, on a scene with several layers.
         let mut d = Desk::new();

@@ -98,6 +98,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <a class="l3" href="#pinceau-et-gomme">Pinceau et gomme</a>
 <a class="l3" href="#la-pression-du-stylet">Le stylet : pression et inclinaison</a>
 <a class="l3" href="#les-formes">Les formes</a>
+<a class="l3" href="#le-texte">Le texte</a>
 <a class="l3" href="#le-pot-de-peinture">Le pot de peinture</a>
 <a class="l3" href="#la-pipette">La pipette</a>
 <a class="l3" href="#les-pinceaux">Les pinceaux</a>
@@ -162,15 +163,15 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 
 <h1 id="aninim--documentation">AniNim : documentation</h1>
 <p>AniNim est un studio d'animation 2D pour Windows, écrit en Rust. Des versions d'essai existent pour Mac et Linux. Il reprend la logique de Tahoma2D (niveaux, Xsheet, expositions, palettes), l'interface et l'éditeur de courbes de Blender, et des pinceaux inspirés de Procreate.</p>
-<p>Version décrite : <strong>0.2.64</strong> du 28 décembre 2026. Les menus et les boutons gardent leur nom anglais, comme dans l'application. Clique sur une image pour l'agrandir.</p>
+<p>Version décrite : <strong>0.2.68</strong> du 30 décembre 2026. Les menus et les boutons gardent leur nom anglais, comme dans l'application. Clique sur une image pour l'agrandir.</p>
 
 <h1 id="utiliser-aninim">Utiliser AniNim</h1>
 
 <h2 id="1-lancer-lapplication">1. Lancer l'application</h2>
 <p>Télécharge la dernière version dans la page Releases du projet sur GitHub et lance <code>AniNim-…-setup.exe</code>. L'installeur demande d'abord pour qui installer AniNim : <strong>pour moi</strong>, sans droits d'administrateur, ou <strong>pour tous les utilisateurs</strong>, dans <code>Program Files</code>, avec ces droits. Le second remplace l'AniNim installé juste pour toi, et chacun garde ses réglages. Dans les deux cas, AniNim s'ajoute au menu Démarrer et s'associe aux scènes. Il n'est pas signé, donc Windows peut afficher « éditeur inconnu ». Pour désinstaller, passe par les paramètres de Windows : tes scènes restent, et tes réglages aussi, sauf si tu demandes de les supprimer.</p>
-<p><strong>Mac et Linux (versions d'essai) :</strong> le stylet dessine, mais sa pression n'est pas encore lue.</p>
+<p><strong>Mac et Linux (versions d'essai) :</strong> la pression du stylet est lue, quelle que soit la marque de la tablette.</p>
 <ul>
-<li><strong>Mac :</strong> ouvre <code>AniNim-…-mac.dmg</code> et glisse AniNim dans Applications. Au premier lancement, macOS bloque l'app : autorise-la dans Réglages Système &gt; Confidentialité et sécurité. Les raccourcis se font avec <code>⌘</code> au lieu de <code>Ctrl</code>, sauf ceux avec <code>Espace</code>. Les scènes s'ouvrent depuis AniNim, pas encore par un double-clic.</li>
+<li><strong>Mac :</strong> ouvre <code>AniNim-…-mac.dmg</code> et glisse AniNim dans Applications. Il faut ensuite <strong>retirer AniNim de la quarantaine</strong>, une fois par version installée, sinon macOS refuse de l'ouvrir ou le dit « endommagé » : ouvre le Terminal et colle <code>xattr -dr com.apple.quarantine /Applications/AniNim.app</code>. Sans le Terminal : essaie d'ouvrir AniNim, puis Réglages Système &gt; Confidentialité et sécurité &gt; <strong>Ouvrir quand même</strong> ; si macOS dit « endommagé », seule la commande marche. Les raccourcis se font avec <code>⌘</code> au lieu de <code>Ctrl</code>, sauf ceux avec <code>Espace</code>. Les scènes s'ouvrent depuis AniNim, pas encore par un double-clic.</li>
 <li><strong>Linux :</strong> décompresse <code>AniNim-…-linux.tar.gz</code> et lance <code>AniNim</code>, ou <code>install.sh</code> pour l'ajouter au menu et lui associer les scènes.</li>
 <li><strong>Réglages :</strong> ils sont dans <code>~/Library/Application Support/AniNim</code> sur Mac et <code>~/.config/AniNim</code> sur Linux.</li>
 </ul>
@@ -225,13 +226,36 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <tbody>
 <tr><td>Clic milieu et glisser</td><td>Déplacer la vue, partout. Dans la liste des calques et dans celle des pinceaux, faire défiler</td></tr>
 <tr><td><code>Ctrl</code> + clic milieu et glisser</td><td>Zoomer dans le viewport, le compositeur, la Timeline (à droite ou vers le haut : agrandir les images) et le Graph Editor (horizontal : images, vertical : valeurs)</td></tr>
-<tr><td>Molette</td><td>Zoomer</td></tr>
+<tr><td>Molette de la souris</td><td>Zoomer</td></tr>
 <tr><td><code>Espace</code> maintenu et glisser</td><td>Déplacer le viewport</td></tr>
 <tr><td><code>Ctrl+Espace</code> maintenu et glisser</td><td>Tourner la vue autour du centre de la feuille. Une rose des vents montre l'angle : sa pointe colorée est le haut du dessin. L'outil <strong>Rotate</strong> fait pareil sans touche maintenue</td></tr>
 <tr><td><code>Ctrl+Maj+Espace</code></td><td>Remettre la vue droite, sans changer le zoom. Marche aussi en appuyant sur <code>Maj</code> pendant la rotation</td></tr>
 <tr><td><code>0</code></td><td>Recadrer la vue</td></tr>
 </tbody>
 </table></div>
+<p>Recadrer (touche <code>0</code> ou bouton <strong>Fit view</strong>) remet la feuille droite, entière et au centre, en glissant.</p>
+<p>Sur un trackpad :</p>
+<div class="table"><table>
+<thead><tr><th>Geste</th><th>Effet</th></tr></thead>
+<tbody>
+<tr><td>Glisser deux doigts</td><td>Déplacer ce qui est sous le pointeur : viewport, compositeur et son aperçu, Graph Editor, Timeline, Xsheet, Reference, listes</td></tr>
+<tr><td>Pincer, ou <code>Ctrl</code> et glisser deux doigts</td><td>Zoomer autour du pointeur, dans les mêmes vues. Les listes ne zooment pas</td></tr>
+<tr><td>Tourner deux doigts, ou <code>Alt</code> et glisser deux doigts</td><td>Tourner la toile</td></tr>
+</tbody>
+</table></div>
+<p>Si une souris à molette fine est prise pour un trackpad, décoche <strong>Two fingers on a trackpad move the view</strong> dans les préférences : deux doigts zooment alors, comme une molette. Sur un ancien trackpad qui ne donne pas la position des doigts, <code>Ctrl</code> et <code>Alt</code> remplacent le pincement et la rotation.</p>
+<p>Sur un écran tactile, avec les doigts :</p>
+<div class="table"><table>
+<thead><tr><th>Geste</th><th>Effet</th></tr></thead>
+<tbody>
+<tr><td>Deux doigts et glisser</td><td>Déplacer et zoomer la vue sous les doigts : viewport (qui tourne aussi), compositeur et son aperçu, Graph Editor, Timeline, Reference</td></tr>
+<tr><td>Pincer d'un coup sec et lever aussitôt les doigts</td><td>Recadrer : tout est de nouveau visible. Un pincement plus lent ou plus petit dézoome seulement</td></tr>
+<tr><td>Un doigt le long d'une liste</td><td>Faire défiler la liste, avec un élan. Pour déplacer un élément, garder le doigt posé un instant avant de glisser</td></tr>
+<tr><td>Taper avec deux doigts</td><td>Annuler, comme <code>Ctrl+Z</code></td></tr>
+<tr><td>Taper avec trois doigts</td><td>Rétablir, comme <code>Ctrl+Maj+Z</code></td></tr>
+</tbody>
+</table></div>
+<p>Dans le viewport, un seul doigt dessine, comme la souris. Dans le compositeur, il attrape la prise la plus proche, sans viser juste. Sur un Mac à écran tactile, un appui long sans bouger fait un clic droit. Pendant que le stylet trace, les doigts et la paume sont ignorés.</p>
 
 <h3 id="répéter">Répéter la dernière opération</h3>
 <p><code>Ctrl+R</code> refait la dernière opération sur <strong>ce qui est sélectionné maintenant</strong>, à la tête de lecture. Le nom de l'opération est écrit dans le menu <strong>Edit</strong> et dans le clic droit du viewport (<strong>Repeat: …</strong>).</p>
@@ -262,11 +286,13 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 
 <h3 id="régler-le-document">Régler le document</h3>
 <p><strong>Edit &gt; Setup Document</strong> change la taille, la cadence et le profil de couleur à tout moment, avec une option pour agrandir les dessins existants. Les profils sont sRGB, Linear sRGB (les calques se mélangent en lumière linéaire), Display P3 et Rec. 709. Les deux derniers ne font que marquer les exports : le viewport ne convertit pas les couleurs.</p>
+<p><strong>Transparent background</strong> retire le fond de la feuille : le viewport montre un damier à sa place, et l'export propose d'office un fond transparent. La case est aussi dans le panneau Scene. Les formats sans transparence, comme le JPEG ou le MP4, gardent la couleur du fond.</p>
 <figure><a href="doc-images/document.png"><img src="doc-images/document.png" width="592" height="494" alt="La fenêtre Setup Document" loading="lazy"></a><figcaption>La case du bas agrandit les dessins existants avec le document.</figcaption></figure>
 
 <h3 id="les-fichiers-de-scène">Les fichiers de scène</h3>
 <ul>
 <li><strong><code>.anm</code></strong> est le format d'enregistrement. Les anciens <strong><code>.t2rs</code></strong> s'ouvrent toujours.</li>
+<li><strong><code>.anm.zip</code></strong> est une scène enregistrée dans un navigateur, avec ses images et ses sons. <strong>File &gt; Open…</strong> la lit telle quelle, puis elle s'enregistre en <code>.anm</code>.</li>
 <li><strong>Compatibilité :</strong> une scène enregistrée avec la 0.2.38 ou une version plus récente ne s'ouvre pas dans une version plus ancienne.</li>
 <li>La scène retient aussi l'état de travail : image et calque actifs, onion skin, grille, light table, hors-champ, dessin sur image tenue, brushes du pinceau et de la gomme.</li>
 <li>Les vidéos et les sons restent <strong>liés</strong> à leur fichier d'origine. S'il a bougé, clic droit puis <strong>Relink</strong>.</li>
@@ -364,7 +390,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <thead><tr><th>Groupe</th><th>Outils</th></tr></thead>
 <tbody>
 <tr><td>Pose &amp; Select</td><td>Selection, Animate, Skeleton, Hook, Tracker</td></tr>
-<tr><td>Draw</td><td>Brush, Paint Brush, Geometric, Type, Eraser, Finger, <a href="#out-of-peg">Out of peg</a></td></tr>
+<tr><td>Draw</td><td>Brush, Paint Brush, Geometric, <a href="#le-texte">Text</a>, Eraser, Finger, <a href="#out-of-peg">Out of peg</a></td></tr>
 <tr><td>Fill &amp; Color</td><td>Fill, Tape, <a href="#la-pipette">Color Picker</a></td></tr>
 <tr><td>Shape Lines (calques vectoriels)</td><td>Control Point Editor, Pinch, Pump, Magnet, Bender, Iron, Cutter</td></tr>
 <tr><td>View</td><td>Hand, Zoom, Rotate, Ruler</td></tr>
@@ -398,7 +424,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 </ul>
 
 <h3 id="la-pression-du-stylet">Le stylet : pression et inclinaison</h3>
-<p>Windows Ink est lu en premier, puis Wintab pour les tablettes dont le pilote a désactivé Windows Ink. La ligne « Pressure from: … », sous la case « Pen pressure », indique la source. Si aucune pression n'arrive, vérifie le pilote et la case Wintab dans <strong>Preferences &gt; System</strong>.</p>
+<p>La pression marche avec toute tablette dont le pilote la transmet au système. Sur Windows, Windows Ink est lu en premier, puis Wintab pour les tablettes dont le pilote a désactivé Windows Ink. La ligne « Pressure from: … », sous la case « Pen pressure », indique la source. Si aucune pression n'arrive, vérifie le pilote et la case du groupe <strong>Pen tablet</strong> dans <strong>Preferences &gt; System</strong>. Sur Mac, le pilote de la tablette doit aussi être autorisé dans Réglages Système &gt; Confidentialité et sécurité &gt; Accessibilité.</p>
 <p><strong>L'inclinaison</strong> se règle dans les réglages du pinceau, onglet <strong>Dynamics</strong>, section Tilt :</p>
 <ul>
 <li><strong>Starts at :</strong> l'angle à partir duquel elle compte. 0° est un stylet bien droit ; l'effet est complet à 60°.</li>
@@ -408,6 +434,15 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <p>Une ligne sous ces réglages affiche le dernier angle reçu, ou signale que le stylet n'en envoie pas.</p>
 <h3 id="les-formes">Les formes</h3>
 <p><strong>Geometric</strong> (<code>G</code>) trace ses formes avec le pinceau choisi, sa taille et sa texture, sur Raster et Toon Raster. Sur Vector, la forme est une ligne simple, à la taille de l'outil.</p>
+
+<h3 id="le-texte">Le texte</h3>
+<p>L'outil <strong>Text</strong> (<code>Y</code>) écrit sur les trois types de calque. Clique dans la feuille et tape : le texte s'affiche tel qu'il sera posé.</p>
+<ul>
+<li><strong>Réglages :</strong> toutes les polices installées, avec une recherche, taille, gras, italique, alignement, espace entre les lettres et les lignes, texte vertical. Ils restent modifiables pendant la frappe.</li>
+<li><strong>Corriger :</strong> les flèches, <code>Début</code>, <code>Fin</code> ou un clic dans le texte placent le curseur. <code>Entrée</code> va à la ligne.</li>
+<li><strong>Poser :</strong> <code>Échap</code>, <code>Ctrl+Entrée</code> ou un clic hors du texte, qui en commence un autre.</li>
+</ul>
+<p>Une fois posé, le texte devient un dessin : il ne se réécrit plus. Sur un calque vectoriel, ses contours se modifient comme les autres traits.</p>
 
 <h3 id="le-pot-de-peinture">Le pot de peinture</h3>
 <ul>
@@ -605,7 +640,13 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <p><strong>Sélectionner des courbes :</strong> un clic sur un nom de la liste ou sur une courbe en choisit une. Dans la liste, <code>Ctrl</code> ajoute ou retire une courbe, <code>Shift</code> prend toutes celles jusqu'à la courbe cliquée. Dans le graphe, c'est <code>Shift</code> + clic sur la courbe. Sélectionner un point sélectionne aussi sa courbe. L'œil et le cadenas d'une courbe apparaissent au survol.</p>
 <p><strong>Scale X et Scale Y</strong> ont chacun leur courbe. Quand deux courbes se superposent, leurs couleurs alternent ; clique sur un nom dans la liste pour saisir la bonne.</p>
 <figure><a href="doc-images/courbes-echelle.png"><img src="doc-images/courbes-echelle.png" width="742" height="356" alt="Les courbes Scale X et Scale Y, ensemble puis séparées" loading="lazy"></a><figcaption>Les deux échelles changent ensemble, puis Scale Y change seule.</figcaption></figure>
-<p>Le bouton <strong>View</strong> regroupe All objects, Handles et Normalize. Le clic droit ouvre le menu des clés.</p>
+<p><strong>Les poignées :</strong> celles des courbes sélectionnées sont visibles. Elles se choisissent comme les points : clic, <code>Maj</code> + clic ou rectangle.</p>
+<ul>
+<li><strong><code>G</code>, <code>R</code>, <code>S</code></strong> déplacent, tournent et agrandissent les points et les poignées choisis. <code>X</code> ou <code>Y</code> limite à un axe, un nombre donne la valeur exacte, un clic ou <code>Entrée</code> valide, <code>Échap</code> annule.</li>
+<li><strong>Influence d'un point :</strong> avec un seul point choisi, <code>S</code> allonge ou raccourcit ses deux poignées et <code>R</code> les incline. Le point ne bouge pas.</li>
+<li><strong>Plusieurs points :</strong> ils tournent et grandissent autour de leur milieu. <strong>View &gt; Rotate and scale each key on its own</strong> agit sur les poignées de chacun, à sa place.</li>
+</ul>
+<p>Le bouton <strong>View</strong> regroupe aussi All objects, Handles et Normalize. Le clic droit ouvre le menu des clés.</p>
 
 <h3 id="le-panneau-curve">Le panneau Curve</h3>
 <figure><a href="doc-images/panneau-curve.png"><img src="doc-images/panneau-curve.png" width="326" height="536" alt="Le panneau Curve avec trois modificateurs" loading="lazy"></a><figcaption>Deux courbes sélectionnées, avec leur valeur à l'image courante. Le Noise est sur les deux.</figcaption></figure>
@@ -839,10 +880,10 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <div class="table"><table>
 <thead><tr><th>Onglet</th><th>Contenu</th></tr></thead>
 <tbody>
-<tr><td>Interface</td><td><a href="#thèmes">Thème</a>, échelle de 60 à 200 %, couleur d'accent (bleu-vert <code>#3F8F86</code> par défaut). Panneaux affichés sur la page en cours. Barre d'outils : noms, colonnes, personnalisation</td></tr>
+<tr><td>Interface</td><td><a href="#thèmes">Thème</a>, échelle de 60 à 200 % (limitée, dans une petite fenêtre, à ce qui laisse la place aux panneaux), couleur d'accent (bleu-vert <code>#3F8F86</code> par défaut). Panneaux affichés sur la page en cours. Barre d'outils : noms, colonnes, personnalisation</td></tr>
 <tr><td>Drawing</td><td>Type de calque par défaut, onion skin des nouveaux calques, nouveau dessin sur image tenue, <a href="#poser-des-clés">clés automatiques</a>, panneau Color simple ou avancé, image de référence, couleurs d'onion skin, <a href="#out-of-peg">out of peg</a>, import de pinceaux</td></tr>
 <tr><td>Viewport</td><td>Effets à l'ouverture d'une scène : <strong>As left</strong> (comme à l'enregistrement), <strong>Shown</strong> (visibles) ou <strong>Hidden</strong> (masqués) ; <code>Maj+E</code> les bascule à tout moment et l'export les garde toujours. Masques toujours visibles, et modes de fusion si on le souhaite. Vitesses de zoom et de déplacement</td></tr>
-<tr><td>System</td><td><a href="#sauvegarde-automatique">Sauvegarde automatique</a> et son intervalle. Calcul des effets sur la carte graphique ou le processeur, pression par Wintab, association des fichiers <code>.anm</code></td></tr>
+<tr><td>System</td><td><a href="#sauvegarde-automatique">Sauvegarde automatique</a> et son intervalle. Calcul des effets sur la carte graphique ou le processeur, pression du stylet, association des fichiers <code>.anm</code></td></tr>
 <tr><td>Shortcuts</td><td><a href="#12-raccourcis-clavier">Raccourcis clavier</a></td></tr>
 <tr><td>Addons</td><td><a href="#addons">Addons</a> installés, activés ou non</td></tr>
 </tbody>
@@ -927,7 +968,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <thead><tr><th>Éditeur</th><th>Touches</th></tr></thead>
 <tbody>
 <tr><td>Viewport, outil Animate</td><td><code>G</code> <code>R</code> <code>S</code>, puis <code>X</code> ou <code>Y</code>, puis un nombre</td></tr>
-<tr><td>Graph Editor</td><td><code>G</code> déplacer, <code>S</code> échelle, <code>X</code> ou <code>Y</code> pour l'axe, <code>I</code> insérer une clé, <code>A</code> tout sélectionner, <code>T</code> interpolation suivante, <code>V</code> poignée suivante, <code>Maj+D</code> dupliquer, <code>Ctrl+C</code> / <code>Ctrl+V</code>, <code>Ctrl+Maj+V</code> coller en miroir, <code>Suppr</code> ou <code>X</code> supprimer, <code>Début</code> tout voir</td></tr>
+<tr><td>Graph Editor</td><td><code>G</code> déplacer, <code>R</code> tourner, <code>S</code> échelle, puis <code>X</code> ou <code>Y</code> pour l'axe et un nombre, <code>I</code> insérer une clé, <code>A</code> tout sélectionner, <code>Alt+A</code> ne rien sélectionner, <code>T</code> interpolation suivante, <code>V</code> poignée suivante, <code>Maj+D</code> dupliquer, <code>Ctrl+C</code> / <code>Ctrl+V</code>, <code>Ctrl+Maj+V</code> coller en miroir, <code>Suppr</code> ou <code>X</code> supprimer, <code>Début</code> ou <code>.</code> tout voir</td></tr>
 <tr><td>Panneau Curve (modificateurs)</td><td><code>Ctrl+C</code> copier, <code>Ctrl+X</code> couper, <code>Ctrl+V</code> coller, <code>Ctrl+D</code> dupliquer, <code>Ctrl+A</code> tout sélectionner, <code>Suppr</code> ou <code>X</code> supprimer</td></tr>
 <tr><td>Timeline et Xsheet</td><td><code>Ctrl+C</code> copier, <code>Ctrl+X</code> couper, <code>Ctrl+V</code> coller, <code>Ctrl+D</code> répéter les images choisies juste après, <code>Ctrl+A</code> choisir toutes les images du calque, <code>Suppr</code> effacer. Sans sélection, c'est l'image sous la tête de lecture. Coller insère à la tête de lecture, aussi sur un autre calque du même type, qui reçoit ses propres copies des dessins. <code>Ctrl+D</code> et <code>Ctrl+A</code> se changent dans les préférences</td></tr>
 <tr><td>Partie des calques, dans la Timeline et la Xsheet</td><td><code>Ctrl+C</code>, <code>Ctrl+X</code>, <code>Ctrl+V</code> copier, couper et coller les calques, <code>D</code> ou <code>Ctrl+D</code> les dupliquer</td></tr>
@@ -991,10 +1032,10 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <tr><td>Interface</td><td><code>areas</code> (pages, panneaux, préférences), <code>panels</code> (Properties, Stage, couleurs), <code>reference</code> (image de référence), <code>dialogs</code> (accueil, document), <code>export_view</code> (export), <code>popup</code>, <code>widgets</code>, <code>theme</code>, <code>icons</code>, <code>icon_data</code>, <code>color_picker</code>, <code>logo</code>, <code>logo_pixels</code></td></tr>
 <tr><td>Scène</td><td><code>model</code> (niveaux, dessins, objets), <code>groups</code>, <code>layer_clip</code> (calques copiés et dupliqués), <code>repeat</code> (<code>Ctrl+R</code>), <code>loop_tool</code> (colonnes et boucles), <code>curve</code>, <code>modifiers</code> (et leur panneau, <code>modifier_panel</code>), <code>rig</code>, <code>toonz</code> (lecture des <code>.tnz</code>, <code>.tlv</code> et <code>.tpl</code>)</td></tr>
 <tr><td>Éditeurs</td><td><code>canvas</code> (viewport et gestes), <code>pegs</code> (out of peg et dessins de l'onion skin), <code>timeline</code> (timeline et Xsheet), <code>curve_editor</code>, <code>node_editor</code></td></tr>
-<tr><td>Dessin</td><td><code>tools</code>, <code>brush_engine</code>, <code>brush_library</code>, <code>brush_import</code>, <code>brush_panel</code>, <code>raster_tools</code>, <code>vector_tools</code></td></tr>
+<tr><td>Dessin</td><td><code>tools</code>, <code>brush_engine</code>, <code>brush_library</code>, <code>brush_import</code>, <code>brush_panel</code>, <code>raster_tools</code>, <code>vector_tools</code>, <code>text_tool</code></td></tr>
 <tr><td>Image</td><td><code>render</code> (rendu et caches), <code>node_fx</code> (graphe et effets sur processeur), <code>node_stack</code> (calques, groupes et Merge dans le graphe), <code>node_layout</code> (rangement des nodes, groupes dépliés), <code>through</code> (calques d'un groupe fondus avec ce qui est dessous), <code>gpu_fx</code> et <code>fx.wgsl</code> (effets sur carte graphique), <code>gpu_view</code> (mélange instantané du viewport)</td></tr>
 <tr><td>Addons</td><td><code>addons</code> (lecture des dossiers, installation, page des préférences, fenêtre des commandes), <code>addon.wgsl</code> (ce que reçoit un effet), <code>script</code> (fonctions de la scène, communes aux deux langages), <code>python</code> (lecture de <code>addon.py</code>, échange avec Python), <code>lua</code> (interpréteur Lua), <code>pies</code> (les pies), <code>app/assets/addon</code> (modèle de New addon)</td></tr>
-<tr><td>Fichiers et système</td><td><code>io</code> (scènes, export), <code>autosave</code> (copies automatiques et récupération), <code>media</code> (images, vidéo, son), <code>assoc</code> (association des fichiers), <code>tablet</code> (Wintab, inclinaison du stylet), <code>dpi</code> (écrans), <code>fxlog</code></td></tr>
+<tr><td>Fichiers et système</td><td><code>io</code> (scènes, export), <code>autosave</code> (copies automatiques et récupération), <code>media</code> (images, vidéo, son), <code>assoc</code> (association des fichiers), <code>tablet</code> (Wintab, inclinaison du stylet), <code>touch</code> (doigts sur un écran tactile), <code>trackpad</code>, <code>win_pad</code>, <code>linux_pad</code> et <code>linux_pen</code> (doigts et stylet lus auprès du système), <code>mac_touch</code> (écran tactile des Mac), <code>mac_window</code> (fenêtre sans barre de titre), <code>web</code> (essai dans un navigateur), <code>dpi</code> (écrans), <code>fxlog</code></td></tr>
 </tbody>
 </table></div>
 
@@ -1040,7 +1081,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <h3 id="tester">Tester</h3>
 <pre><code class="powershell">cargo test --release
 </code></pre>
-<p>Au 28 décembre : <strong>470 tests réussis, 0 échec, 10 ignorés</strong> (ils se lancent à la main). Ils simulent de vrais gestes, mais ne remplacent pas un essai avec une tablette et deux écrans.</p>
+<p>Au 30 décembre : <strong>477 tests réussis, 0 échec, 10 ignorés</strong> (ils se lancent à la main). Ils simulent de vrais gestes, mais ne remplacent pas un essai avec une tablette et deux écrans.</p>
 <p>Les tests enregistrent leurs réglages et leurs pinceaux dans un dossier temporaire (<code>%TEMP%\aninim-tests-…</code>), jamais dans <code>%APPDATA%\AniNim</code>. Un test le vérifie.</p>
 <p>Le test ignoré <code>shots</code> dessine l'interface hors écran et enregistre des images, pour vérifier un changement sans ouvrir l'application :</p>
 <pre><code class="powershell">$env:ANINIM_SHOTS = "$env:TEMP"; cargo test --release shots -- --ignored
@@ -1074,6 +1115,8 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <li>l'affichage instantané des mélanges et des masques, et l'aperçu au survol ;</li>
 <li>le nouveau panneau Brushes, les addons, les pies et la plage de lecture, vérifiés par des tests et des images, pas encore à la main ;</li>
 <li>la fin des traits rapides (0.2.13), testée par simulation avec Windows Ink, Wintab et la souris, pas encore avec une vraie tablette ;</li>
+<li>les gestes des doigts sur un écran tactile, y compris celui des Mac, testés par simulation ;</li>
+<li>la pression du stylet sur Mac et Linux, le trackpad, et sur Mac la fenêtre sans barre de titre et l'écran de chargement, jamais essayés sur une vraie machine ;</li>
 <li>l'inclinaison du stylet, testée par simulation, jamais avec une vraie tablette.</li>
 </ul>
 
@@ -1104,6 +1147,7 @@ if (!['light', 'dark'].includes(document.documentElement.dataset.theme)) documen
 <tr><td><strong>26 déc.</strong></td><td>0.2.13 : le trait s'arrête au lever du stylet. 0.2.15 : copier et parenter les calques ; out of peg passe sur <code>Alt+Maj+P</code>. 0.2.16 : réglages d'onion skin. 0.2.17 : panneau Curve et modificateurs. 0.2.22 : tailles aimantées. 0.2.30 : plus de clé automatique par défaut. 0.2.31 : <code>Ctrl+R</code> répète, inverser les images passe sur <code>Ctrl+Maj+R</code>. 0.2.32 : thèmes</td></tr>
 <tr><td><strong>27 déc.</strong></td><td>0.2.35 : valeurs tapées après <code>G</code>, <code>R</code>, <code>S</code>. 0.2.37 : point d'ancrage de la sélection. <strong>0.2.38 : Merge à la place des Blend</strong>, fichiers non lus par les versions d'avant. 0.2.40 : groupes dans le compositeur. 0.2.41 et 0.2.42 : Smooth refait. 0.2.47 : une seule pipette. 0.2.48 à 0.2.50 : pages à renommer, masquer et déplacer. 0.2.54 : écran d'accueil refait. 0.2.55 : fenêtre d'export refaite, avec lecture</td></tr>
 <tr><td><strong>28 déc.</strong></td><td>0.2.57 : <code>Ctrl+Espace</code> pour tourner la vue, avec une rose des vents. 0.2.62 : versions d'essai pour Mac et Linux. 0.2.63 : son image par image. 0.2.64 : panneau Brushes avec familles, favoris et récents</td></tr>
+<tr><td><strong>30 déc.</strong></td><td>0.2.66 : gestes des doigts dans toutes les vues, défilement des listes au doigt, écran tactile des Mac, recadrage animé. 0.2.67 : trackpad, poignées dans le Graph Editor, polices de l'outil Text, fond transparent, fenêtre du Mac sans barre de titre. 0.2.68 : rotation et pincement du trackpad sur tous les systèmes, pression du stylet sur Mac et Linux</td></tr>
 </tbody>
 </table></div>
 

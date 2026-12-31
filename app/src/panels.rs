@@ -1,5 +1,6 @@
 //! Properties, outliner, palette, transport bar and export dialog.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::icon_data as ic;
 use crate::model::*;
 use crate::raster_tools as rt;
@@ -334,7 +335,9 @@ fn scene(ui: &mut Ui, st: &mut Studio) {
     if icons::labeled(ui, &ic::SETTINGS, "Setup Document…").clicked() { setup = true }
     widgets::row(ui, "Frames per second", None, |ui| ui.add(egui::DragValue::new(&mut p.fps).range(1.0..=120.0)));
     let mut c = [p.background[0], p.background[1], p.background[2]];
-    if widgets::row(ui, "Background", None, |ui| color_picker::button(ui, "background", &mut c)).0 { p.background = [c[0], c[1], c[2], 255] }
+    if widgets::row(ui, "Background", None, |ui| color_picker::button(ui, "background", &mut c)).0 { p.background = [c[0], c[1], c[2], p.background[3]] }
+    let mut clear = p.background[3] == 0;
+    if widgets::check(ui, &mut clear, "Transparent background").clicked() { p.background[3] = if clear { 0 } else { 255 } }
     if setup { st.setup_document() }
 }
 
@@ -359,7 +362,7 @@ const INDENT: f32 = 24.0;
 /// Peg / camera / layer hierarchy. Drag a row onto another to parent it.
 pub fn outliner(ui: &mut Ui, st: &mut Studio) {
     let mut drop = None;
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink(false).show_list(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let roots: Vec<u32> = st.project.objects.iter().filter(|o| o.parent.is_none()).map(|o| o.id).collect();
         let order = rows(&st.project);

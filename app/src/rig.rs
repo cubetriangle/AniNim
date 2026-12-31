@@ -125,82 +125,6 @@ pub fn track(a: &[u8], b: &[u8], w: u32, h: u32, x: f32, y: f32, size: i32, reac
     (best.0 * 5 < worst).then_some(((x + best.1) as f32, (y + best.2) as f32))
 }
 
-// ---------------------------------------------------------------- type
-
-pub const FONTS: [(&str, &str); 8] = [
-    ("Inter", ""), ("Arial", "arial.ttf"), ("Arial Bold", "arialbd.ttf"), ("Times New Roman", "times.ttf"), ("Georgia", "georgia.ttf"),
-    ("Verdana", "verdana.ttf"), ("Courier New", "cour.ttf"), ("Comic Sans MS", "comic.ttf"),
-];
-/// Where the file of a font may be. Linux often has the Liberation fonts, of the same widths, in
-/// place of Arial, Times New Roman and Courier New.
-fn font_files(name: &str, file: &str) -> Vec<String> {
-    if cfg!(windows) { return vec![format!("C:/Windows/Fonts/{file}")] }
-    if cfg!(target_os = "macos") { return ["/System/Library/Fonts/Supplemental", "/Library/Fonts"].iter().map(|d| format!("{d}/{name}.ttf")).collect() }
-    let mut v = vec![format!("/usr/share/fonts/truetype/msttcorefonts/{file}")];
-    let like = match name { "Arial" => "Sans-Regular", "Arial Bold" => "Sans-Bold", "Times New Roman" => "Serif-Regular", "Courier New" => "Mono-Regular", _ => return v };
-    v.extend(["truetype/liberation", "truetype/liberation2", "liberation", "liberation-fonts", "TTF"].iter().map(|d| format!("/usr/share/fonts/{d}/Liberation{like}.ttf")));
-    v
-}
-/// Each font is read once; the Type tool lays text out at every frame while typing.
-fn font_data(i: usize) -> std::sync::Arc<Vec<u8>> {
-    use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<Vec<Option<Arc<Vec<u8>>>>>> = OnceLock::new();
-    let mut c = CACHE.get_or_init(|| Mutex::new(vec![None; FONTS.len() + 1])).lock().unwrap_or_else(|e| e.into_inner());
-    let slot = i.min(FONTS.len());
-    c[slot].get_or_insert_with(|| {
-        let f = FONTS.get(i).map_or("", |f| f.1);
-        let disk = (!f.is_empty()).then(|| font_files(FONTS[i].0, f).iter().find_map(|p| std::fs::read(p).ok())).flatten();
-        Arc::new(disk.unwrap_or_else(|| include_bytes!("../assets/fonts/Inter.ttf").to_vec()))
-    }).clone()
-}
-struct Outline { m: [f32; 3], cur: Vec<(f32, f32)>, done: Vec<Vec<(f32, f32)>> }
-impl Outline {
-    fn p(&self, x: f32, y: f32) -> (f32, f32) { (self.m[0] + x * self.m[2], self.m[1] - y * self.m[2]) }
-}
-impl ttf_parser::OutlineBuilder for Outline {
-    fn move_to(&mut self, x: f32, y: f32) { self.close(); let p = self.p(x, y); self.cur.push(p) }
-    fn line_to(&mut self, x: f32, y: f32) { let p = self.p(x, y); self.cur.push(p) }
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        let (a, b, c) = (self.cur.last().copied().unwrap_or_default(), self.p(x1, y1), self.p(x, y));
-        for i in 1..=8 { let t = i as f32 / 8.0; let q = 1.0 - t; self.cur.push((q * q * a.0 + 2.0 * q * t * b.0 + t * t * c.0, q * q * a.1 + 2.0 * q * t * b.1 + t * t * c.1)) }
-    }
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let (a, b, c, d) = (self.cur.last().copied().unwrap_or_default(), self.p(x1, y1), self.p(x2, y2), self.p(x, y));
-        for i in 1..=10 {
-            let t = i as f32 / 10.0;
-            let q = 1.0 - t;
-            let f = |a: f32, b: f32, c: f32, d: f32| q * q * q * a + 3.0 * q * q * t * b + 3.0 * q * t * t * c + t * t * t * d;
-            self.cur.push((f(a.0, b.0, c.0, d.0), f(a.1, b.1, c.1, d.1)));
-        }
-    }
-    fn close(&mut self) { if self.cur.len() > 2 { self.done.push(std::mem::take(&mut self.cur)) } else { self.cur.clear() } }
-}
-/// Glyph outlines as filled strokes, one per glyph; inner contours become holes.
-pub fn text(t: &str, font: usize, size: f32, x: f32, y: f32, style: usize, vertical: bool) -> Vec<VStroke> {
-    let data = font_data(font);
-    let Ok(face) = ttf_parser::Face::parse(&data, 0) else { return vec![] };
-    let k = size / face.units_per_em() as f32;
-    let line = (face.ascender() as f32 - face.descender() as f32 + face.line_gap() as f32) * k;
-    let (mut cx, mut cy) = (x, y);
-    let mut out = vec![];
-    for ch in t.chars() {
-        if ch == '\n' { if vertical { cx -= line; cy = y } else { cx = x; cy += line } continue }
-        let Some(g) = face.glyph_index(ch) else { continue };
-        let mut o = Outline { m: [cx, cy, k], cur: vec![], done: vec![] };
-        face.outline_glyph(g, &mut o);
-        ttf_parser::OutlineBuilder::close(&mut o);
-        let mut polys: Vec<Vec<[f32; 3]>> = o.done.into_iter().map(|c| c.into_iter().map(|p| [p.0, p.1, 0.0]).collect()).collect();
-        if !polys.is_empty() {
-            // Overlapping contours of one glyph share a winding fill, so one stroke per glyph is enough.
-            let first = polys.remove(0);
-            out.push(VStroke { fill: true, holes: polys, winding: true, ..VStroke::line(first, style) });
-        }
-        let adv = face.glyph_hor_advance(g).unwrap_or(face.units_per_em()) as f32 * k;
-        if vertical { cy += line } else { cx += adv }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,7 +202,7 @@ mod tests {
     }
     #[test]
     fn text_has_counters() {
-        let s = text("Ao", 0, 100.0, 0.0, 0.0, 1, false);
+        let s = crate::text_tool::strokes("Ao", &crate::text_tool::Look { size: 100.0, ..Default::default() }, 0.0, 0.0, 1);
         assert_eq!(s.len(), 2);
         assert!(s.iter().all(|s| s.fill && !s.holes.is_empty()));
         assert!(s[1].pts[0][0] > s[0].pts[0][0]);

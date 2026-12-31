@@ -295,7 +295,7 @@ mod tests {
         }
         let mut a = Autosave::default();
         a.start(h.clone());
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         a.write(p.clone(), p, None, 0.0).unwrap();
         let main = t.elapsed();
         wait(&mut a).unwrap();

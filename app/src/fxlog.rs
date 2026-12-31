@@ -2,7 +2,7 @@
 //! to see why frames come late or playback waits. Repeated lines are counted, not written again.
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use web_time::Instant;
 
 struct Log { file: Option<std::fs::File>, start: Instant, last: String, repeats: u32 }
 fn log() -> &'static Mutex<Log> {

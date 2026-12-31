@@ -1,5 +1,6 @@
 //! Brush manager: categorised library, live previews, importer and settings.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::model::LevelKind;
 use crate::brush_engine::{preview, Blend, Brush, Filter, Glaze, GrainBlend, Response};
 use crate::brush_library::CATEGORIES;
@@ -107,7 +108,7 @@ fn rail(ui: &mut Ui, st: &mut Studio, names: bool, imported: bool) {
     // Lines get a little lower in a low panel, then scroll.
     let h = ((room - RULE - n * GAP) / n).clamp(24.0, 30.0);
     ui.spacing_mut().item_spacing.y = GAP;
-    egui::ScrollArea::vertical().id_salt("brush rail").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("brush rail").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show_list(ui, |ui| {
         let searching = !st.brush_ui.filter.trim().is_empty();
         for (k, (only, icon, short, tip)) in lines.iter().enumerate() {
             if k == 3 {
@@ -165,7 +166,7 @@ fn list(ui: &mut Ui, st: &mut Studio) {
     let list = shown(st);
     let only = st.brush_ui.only;
     // A list of its own per family: another one starts from its top.
-    egui::ScrollArea::vertical().id_salt(("blist", format!("{only:?}"))).auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("blist", format!("{only:?}"))).auto_shrink(false).show_list(ui, |ui| {
         // The middle button held only scrolls through the list, as in the timeline.
         let panning = widgets::middle_pan(ui, "blist", st.prefs.timeline_pan);
         ui.spacing_mut().item_spacing.y = 3.0;
@@ -256,6 +257,7 @@ pub fn import(st: &mut Studio, files: &[std::path::PathBuf]) {
 
 fn response_ui(ui: &mut Ui, c: &mut Response) {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(240.0), 90.0), Sense::click_and_drag());
+    crate::widgets::holds(ui, r);
     let p = ui.painter_at(r);
     p.rect_filled(r, 10.0, theme::sunk());
     let at = |i: usize, v: f32| pos2(r.min.x + r.width() * i as f32 / 4.0, r.max.y - r.height() * v);
@@ -303,7 +305,7 @@ fn delete(st: &mut Studio, i: usize) {
 
 /// Import from Edit > Preferences: file picker, then the same report as dropped files.
 pub fn import_dialog(st: &mut Studio) {
-    if let Some(files) = rfd::FileDialog::new().add_filter("Brushes", &["brush", "brushset", "abr"]).pick_files() { import(st, &files) }
+    crate::web::pick(st, &[("Brushes", &["brush", "brushset", "abr"])], true, |st, l| import(st, &l));
 }
 /// The last import, line by line.
 pub fn report(ui: &mut Ui, st: &mut Studio) {
@@ -329,7 +331,7 @@ pub fn window(ctx: &egui::Context, st: &mut Studio) {
         ui.add_space(4.0);
         tabs(ui, st);
         ui.add_space(4.0);
-        egui::ScrollArea::vertical().id_salt("brush settings scroll").auto_shrink([false, true]).max_height(h - 150.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("brush settings scroll").auto_shrink([false, true]).max_height(h - 150.0).show_list(ui, |ui| {
             ui.set_max_width(ui.available_width() - 8.0);
             if i < st.brushes.len() { settings(ui, st, i) }
         });
@@ -377,7 +379,7 @@ fn tabs(ui: &mut Ui, st: &mut Studio) {
     }
 }
 fn picked_image(shape: bool) -> Option<Result<std::sync::Arc<crate::brush_engine::Tip>, String>> {
-    let f = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg", "tif", "tiff"]).pick_file()?;
+    let f = crate::web::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg", "tif", "tiff"]).pick_file()?;
     Some(std::fs::read(&f).map_err(|e| e.to_string()).and_then(|d| crate::brush_import::tip(&d, false, shape)))
 }
 /// A square picture made once for each set of values that shape it.

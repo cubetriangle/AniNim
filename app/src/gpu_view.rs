@@ -12,9 +12,16 @@ use wgpu::util::DeviceExt;
 
 use crate::node_fx::Quick;
 
-static STATE: OnceLock<egui_wgpu::RenderState> = OnceLock::new();
+static STATE: OnceLock<Shared> = OnceLock::new();
+struct Shared(egui_wgpu::RenderState);
+// SAFETY: a browser runs the app on one thread only.
+#[cfg(target_arch = "wasm32")]
+unsafe impl Send for Shared {}
+#[cfg(target_arch = "wasm32")]
+unsafe impl Sync for Shared {}
+impl std::ops::Deref for Shared { type Target = egui_wgpu::RenderState; fn deref(&self) -> &Self::Target { &self.0 } }
 /// The window's graphics card, for the viewer's textures and the mixer.
-pub fn install(rs: &egui_wgpu::RenderState) { let _ = STATE.set(rs.clone()); }
+pub fn install(rs: &egui_wgpu::RenderState) { let _ = STATE.set(Shared(rs.clone())); }
 pub fn ready() -> bool { STATE.get().is_some() }
 
 const RAW: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

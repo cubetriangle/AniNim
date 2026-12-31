@@ -17,7 +17,7 @@ pub fn import(path: &Path) -> Res<Imported> {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Imported").to_string();
     // Procreate brushes copied out of iCloud are folders.
     if path.is_dir() { return folder(path, &stem) }
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let data = crate::web::read(path)?;
     if data.is_empty() { return Err("the file is empty. If it lives in iCloud, download it first.".into()) }
     let out = match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
         "abr" => Imported { brushes: parse_abr(&data, &stem)?, notes: vec![] },

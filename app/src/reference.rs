@@ -28,11 +28,12 @@ impl Reference {
 }
 
 fn load(st: &mut Studio) {
-    let Some(f) = rfd::FileDialog::new().add_filter("Images", &crate::media::IMAGES).pick_file() else { return };
-    match crate::media::image(&f) {
-        Ok(p) => st.pal.reference.set(f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), &p),
-        Err(e) => st.status = format!("{}: {e}", f.display()),
-    }
+    crate::web::pick(st, &[("Images", &crate::media::IMAGES)], false, |st, l| for f in l {
+        match crate::media::image(&f) {
+            Ok(p) => st.pal.reference.set(f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), &p),
+            Err(e) => st.status = format!("{}: {e}", f.display()),
+        }
+    });
 }
 
 /// The section of the Color panel: a place to put a picture, then the picture itself.
@@ -92,7 +93,12 @@ pub fn window(ctx: &egui::Context, st: &mut Studio) {
         if resp.dragged_by(egui::PointerButton::Middle) { p.pan += resp.drag_delta(); ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing) }
         if let Some(q) = resp.hover_pos() {
             let (y, k) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-            enlarge(p, k * (y * 0.004).exp(), q - resp.rect.center());
+            match st.view.nav.take() {
+                Some(n) if n.fit => (p.zoom, p.pan) = (1.0, Vec2::ZERO),
+                Some(n) => { enlarge(p, n.zoom, n.middle - resp.rect.center()); p.pan += n.shift }
+                None if st.view.fingers => {}
+                None => enlarge(p, k * (y * 0.004).exp(), q - resp.rect.center()),
+            }
         }
         ui.allocate_ui_with_layout(vec2(size.x, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             if icons::btn(ui, &ic::ZOOM_ALL, "Show the whole picture").clicked() { (p.zoom, p.pan) = (1.0, Vec2::ZERO) }

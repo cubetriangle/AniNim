@@ -158,6 +158,9 @@ pub struct View {
     pub pan: Vec2,
     pub zoom: f32,
     pub rot: f32,
+    /// Several fingers are on a touch screen, and how they moved the canvas since the last frame.
+    pub fingers: bool,
+    pub nav: Option<crate::touch::Nav>,
     /// From the origin of the scene to the middle of the sheet, on screen.
     pub sheet: Vec2,
     pub flip: bool,
@@ -194,7 +197,7 @@ pub struct View {
     /// The change under way in the Tool Properties, for Ctrl + R.
     tuning: Option<(Grab, Mat)>,
     pub cp: Option<(usize, Option<usize>)>,
-    pub text: Option<(Pt, String)>,
+    pub text: Option<crate::text_tool::Typing>,
     pub ruler: Option<(Pt, Pt)>,
     hinge: Option<(Pt, Pt)>,
     poly: Vec<Pt>,
@@ -204,6 +207,8 @@ pub struct View {
     pub fit: bool,
     /// Follow the window size until the user pans or zooms.
     auto_fit: bool,
+    /// On its way to the whole sheet: how far, from where, and the last place shown.
+    way: Option<(f32, Place, Place)>,
     last_size: Vec2,
     pub tex: Textures,
     /// Screen pixels per drawing pixel of the active layer, as last shown.
@@ -242,14 +247,31 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
-            pan: Vec2::ZERO, zoom: 0.4, rot: 0.0, sheet: Vec2::ZERO, flip: false, camera_view: true, outside: true, fx_live: false, fx: true, light: false, onion: true, marks: [-3, -2, -1, 1, 2].into(), onion_exposed: false, xform: None,
+            pan: Vec2::ZERO, zoom: 0.4, rot: 0.0, fingers: false, nav: None, sheet: Vec2::ZERO, flip: false, camera_view: true, outside: true, fx_live: false, fx: true, light: false, onion: true, marks: [-3, -2, -1, 1, 2].into(), onion_exposed: false, xform: None,
             onion_opacity: 0.35, onion_levels: Default::default(), onion_fixed: vec![], pegs: Default::default(), grid: false, safe: false, selected: vec![], float: None,
             float_tex: None, pose: Pose::default(), tuning: None, cp: None, text: None, ruler: None, hinge: None, poly: vec![], clip_v: vec![], clip_f: None,
-            hover: false, fit: true, auto_fit: true, last_size: Vec2::ZERO, tex: Textures::default(), px: 1.0, last_pos: None, pen: None, tilt: None, wintab: vec![], later_moves: 0, pressed: false, lifting: vec![], drawn: None, wintab_found: false, pen_src: "", menu: None, fxc: FxCache::default(), fxp: FxCache::default(), act: None, trace: Trace::default(), steady: Steady::default(),
+            hover: false, fit: true, auto_fit: true, way: None, last_size: Vec2::ZERO, tex: Textures::default(), px: 1.0, last_pos: None, pen: None, tilt: None, wintab: vec![], later_moves: 0, pressed: false, lifting: vec![], drawn: None, wintab_found: false, pen_src: "", menu: None, fxc: FxCache::default(), fxp: FxCache::default(), act: None, trace: Trace::default(), steady: Steady::default(),
         }
     }
 }
+/// Pan, zoom and angle of the view.
+type Place = (Vec2, f32, f32);
+/// Seconds the view takes to show the whole sheet again.
+const BACK: f32 = 0.24;
 impl View {
+    fn place(&self) -> Place { (self.pan, self.zoom, self.rot) }
+    /// The whole sheet again, upright, the view gliding there.
+    pub fn whole(&mut self) { self.way = Some((0.0, self.place(), self.place())); self.auto_fit = false }
+    /// One step of that way. Anything else that moves the view, or begins on it, ends it there.
+    fn glide(&mut self, dt: f32, zoom: f32) {
+        let Some((t, from, last)) = self.way.take() else { return };
+        if self.fit || self.act.is_some() || last != self.place() { return }
+        let t = t + dt.min(0.05) / BACK;
+        if t >= 1.0 { (self.fit, self.rot) = (true, 0.0); return }
+        let k = t * t * (3.0 - 2.0 * t);
+        (self.pan, self.zoom, self.rot) = (from.0 * (1.0 - k), from.1 * (zoom / from.1).powf(k), from.2 * (1.0 - k));
+        self.way = Some((t, from, self.place()));
+    }
     /// The light table is for work: seeing the effects puts it aside until they are hidden again.
     pub fn light_shown(&self) -> bool { self.light && !self.fx }
     /// Turned on while the effects are seen, it hides them.
@@ -265,6 +287,8 @@ impl View {
     pub fn onion_level(&self, k: i32, rank: i32) -> f32 { self.onion_levels.get(&k).copied().unwrap_or(1.0 / (rank.max(1) as f32).sqrt()) }
     /// Something is being drawn, transformed or typed.
     pub fn gesture(&self) -> bool { self.act.is_some() || self.xform.is_some() || self.text.is_some() }
+    /// Ends the action of the pointer, whatever it was: true when there was one.
+    pub fn let_go_act(&mut self) -> bool { self.lifting.clear(); self.act.take().is_some() }
     pub fn busy(&self) -> bool { self.act.is_some() || self.xform.is_some() || self.float.is_some() || self.text.is_some() }
 }
 
@@ -348,6 +372,24 @@ fn corners(m: Mat, w: f32, h: f32) -> Vec<Pos2> {
     [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5), (-0.5, -0.5)].iter().map(|(x, y)| pp(m, (x * w, y * h))).collect()
 }
 
+/// Where nothing is drawn on a transparent background: squares of the same size at any zoom, that
+/// move and turn with the sheet. `c`: its corners.
+pub fn chequer(p: &egui::Painter, c: &[Pos2]) {
+    const S: f32 = 16.0;
+    let id = egui::Id::new("chequer");
+    let tex: egui::TextureHandle = p.ctx().data(|d| d.get_temp(id)).unwrap_or_else(|| {
+        let (a, b) = (Color32::from_gray(0x9c), Color32::from_gray(0xc4));
+        let t = p.ctx().load_texture("chequer", egui::ColorImage { size: [2, 2], pixels: vec![b, a, a, b] }, egui::TextureOptions { wrap_mode: egui::TextureWrapMode::Repeat, ..egui::TextureOptions::NEAREST });
+        p.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
+        t
+    });
+    let (w, h) = (c[0].distance(c[1]) / S, c[0].distance(c[3]) / S);
+    let mut m = egui::Mesh::with_texture(tex.id());
+    for (at, uv) in c.iter().zip([(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]) { m.vertices.push(egui::epaint::Vertex { pos: *at, uv: pos2(uv.0, uv.1), color: Color32::WHITE }) }
+    m.indices = vec![0, 1, 2, 0, 2, 3];
+    p.add(m);
+}
+
 /// View switches, shown in the pill at the top right.
 pub fn header(ui: &mut Ui, st: &mut Studio) {
     let v = &mut st.view;
@@ -358,7 +400,7 @@ pub fn header(ui: &mut Ui, st: &mut Studio) {
     icons::toggle(ui, &mut v.grid, &ic::GRID, "Grid");
     icons::toggle(ui, &mut v.safe, &ic::OVERLAY, "Safe areas");
     icons::toggle(ui, &mut v.flip, &ic::MOD_MIRROR, "Flip view");
-    if icons::btn(ui, &ic::ZOOM_ALL, "Fit view").clicked() { v.fit = true; v.rot = 0.0 }
+    if icons::btn(ui, &ic::ZOOM_ALL, "Fit view").clicked() { v.whole() }
     ui.add_sized([46.0, 28.0], egui::Label::new(egui::RichText::new(format!("{:.0}%", v.zoom * 100.0)).color(theme::dim())));
 }
 
@@ -374,10 +416,13 @@ pub fn ui(ui: &mut Ui, st: &mut Studio) {
     crate::widgets::dots(&p, full, vec2(14.0, 14.0), 28.0);
     if st.view.auto_fit && st.view.last_size != rect.size() { st.view.fit = true }
     st.view.last_size = rect.size();
+    let whole = (rect.width() / st.project.width as f32).min(rect.height() / st.project.height as f32) * 0.92;
+    st.view.glide(ui.input(|i| i.stable_dt), whole);
+    if st.view.way.is_some() { ui.ctx().request_repaint() }
     if st.view.fit {
         (st.view.fit, st.view.auto_fit) = (false, true);
         st.view.pan = Vec2::ZERO;
-        st.view.zoom = (rect.width() / st.project.width as f32).min(rect.height() / st.project.height as f32) * 0.92;
+        st.view.zoom = whole;
     }
     let f = st.frame as f32;
     let (w, h) = (st.project.width as f32, st.project.height as f32);
@@ -398,6 +443,7 @@ pub fn ui(ui: &mut Ui, st: &mut Studio) {
     let cam_screen = screen.mul(cam);
     let b = st.project.background;
     let bg = corners(cam_screen, w, h);
+    if b[3] < 255 { chequer(&p, &bg) }
     p.add(Shape::convex_polygon(bg[..4].to_vec(), Color32::from_rgba_unmultiplied(b[0], b[1], b[2], b[3]), Line::NONE));
     // A blend mode pointed at in a list shows as if picked, composited.
     let tried = blend_tried(ui.ctx()).map(|t| with_blend(&st.project, t));
@@ -534,7 +580,7 @@ fn canvas_menu(ui: &Ui, st: &mut Studio) {
             go(item(ui, &ic::FILE_NEW, "New drawing", "Shift N"), &mut |st| repeat::run(st, "New drawing", crate::timeline::new_drawing), st);
             go(item(ui, &ic::DUPLICATE, "Duplicate drawing", "D"), &mut |st| repeat::run(st, "Duplicate drawing", crate::timeline::duplicate), st);
             ui.separator();
-            go(item(ui, &ic::ZOOM_ALL, "Fit view", "0"), &mut |st| { st.view.fit = true; st.view.rot = 0.0 }, st);
+            go(item(ui, &ic::ZOOM_ALL, "Fit view", "0"), &mut |st| st.view.whole(), st);
             go(item(ui, &ic::MOD_MIRROR, if st.view.flip { "Unflip view" } else { "Flip view" }, "Shift H"), &mut |st| st.view.flip = !st.view.flip, st);
             go(item(ui, &ic::ONIONSKIN_ON, if st.view.onion { "Hide onion skin" } else { "Show onion skin" }, "Shift O"), &mut |st| st.view.onion = !st.view.onion, st);
             if !st.view.pegs.shifts.is_empty() { go(item(ui, &ic::TOOL_OUT_OF_PEG, "Back on pegs", "Alt Shift P"), &mut |st| st.view.pegs.back(), st) }
@@ -1040,15 +1086,9 @@ fn overlay(ui: &Ui, st: &Studio, p: &egui::Painter, screen: Mat, resp: &egui::Re
             }
         }
     }
-    if let Some((at, t)) = &st.view.text {
-        for s in rig::text(t, st.opt.font, st.opt.text_size, at.0, at.1, st.style, st.opt.vertical) {
-            for c in std::iter::once(&s.pts).chain(&s.holes) {
-                let mut l: Vec<Pos2> = c.iter().map(|q| pp(m, (q[0], q[1]))).collect();
-                l.extend(l.first().copied());
-                p.add(Shape::line(l, Line::new(1.5_f32, theme::select())));
-            }
-        }
-        p.line_segment([pp(m, *at), pp(m, (at.0, at.1 - st.opt.text_size * 0.8))], Line::new(1.5_f32, theme::accent()));
+    if let Some(t) = &st.view.text {
+        let (colors, style) = if st.active_kind() == Some(LevelKind::Raster) { (vec![st.color], 0) } else { (st.project.column_colors(st.col, st.frame).into_owned(), st.style) };
+        crate::text_tool::draw(p, t, &st.opt.look, &colors, style, m);
     }
     let local: Vec<Pos2> = st.view.poly.iter().map(|q| pp(m, *q)).collect();
     if !local.is_empty() {
@@ -1215,7 +1255,7 @@ fn read_samples(ui: &Ui, st: &mut Studio) -> Vec<(Pos2, f32)> {
     let tab = std::mem::take(&mut st.view.wintab);
     let first = tab.iter().copied().find(|p| *p > 0.0);
     let out = if (held && first.is_some()) || (st.view.pressed && !tab.is_empty()) {
-        st.view.pen_src = "Wintab";
+        st.view.pen_src = if cfg!(windows) { "Wintab" } else { "Pen tablet" };
         // Each move takes the packet at the same share of the frame, among all the moves that came
         // with those packets: also the ones before the stroke, and after its end.
         let n = before + moves.len() + st.view.later_moves;
@@ -1274,6 +1314,19 @@ impl View {
         self.pan += v - self.sheet;
         self.rot = half_turn(angle);
     }
+    /// Follows the fingers: moved, zoomed and turned about their middle, `at` from the origin of `pan`.
+    pub fn follow(&mut self, n: &crate::touch::Nav, at: Vec2) {
+        if n.fit { self.whole(); return }
+        let zoom = (self.zoom * n.zoom).clamp(0.02, 40.0);
+        let k = zoom / self.zoom;
+        let (sin, cos) = n.turn.sin_cos();
+        let turned = |v: Vec2| vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos) * k;
+        self.pan = at + turned(self.pan - at) + n.shift;
+        self.sheet = turned(self.sheet);
+        self.zoom = zoom;
+        self.rot = half_turn(self.rot + n.turn.to_degrees());
+        self.auto_fit = false;
+    }
     /// Upright again. A drag that was turning the view ends there.
     pub fn upright(&mut self) {
         if matches!(self.act, Some(Action::Rotate)) { self.act = None }
@@ -1326,6 +1379,9 @@ pub fn target_for_test(st: &mut Studio, frame: usize) -> bool { st.frame = frame
 fn input(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, rect: Rect, screen: Mat) {
     if let Some(pos) = resp.hover_pos() {
         let (scroll, pinch, ctrl) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.modifiers.command));
+        let nav = st.view.nav.take();
+        if let Some(n) = nav { st.view.follow(&n, n.middle - rect.center()); ui.ctx().request_repaint() }
+        let (scroll, pinch) = if st.view.fingers || nav.is_some() { (0.0, 1.0) } else { (scroll, pinch) };
         let speed = st.prefs.zoom_speed;
         let k = if pinch != 1.0 { pinch.powf(speed) } else if !ctrl { (scroll * 0.003 * speed).exp() } else { 1.0 };
         if k != 1.0 {
@@ -1802,7 +1858,10 @@ fn begin(ui: &Ui, st: &mut Studio, start: Pos2, primary: bool, screen: Mat, loca
         (Tool::Brush, LevelKind::Vector) => { let w = width(&st.opt, pressure); st.view.act = Some(Action::Vector(vec![[q.0, q.1, w]])) }
         (Tool::Eraser, LevelKind::Vector) => { erase_vector(st, &[(q, pressure)]); st.view.trace.pts.push((q, pressure, 0.0, None)); st.view.act = Some(Action::EraseVector) }
         (Tool::Geometric, _) => st.view.act = Some(Action::Shape(q, q)),
-        (Tool::Type, _) => { finish_text(st); st.view.text = Some((q, String::new())) }
+        (Tool::Type, _) => {
+            let Studio { view, opt, .. } = &mut *st;
+            if !view.text.as_mut().is_some_and(|t| t.click(&opt.look, q)) { finish_text(st); st.view.text = Some(crate::text_tool::Typing::new(q)) }
+        }
         (Tool::Fill, _) => { for fr in frames(st) { fill(st, fr, q) } st.view.trace.pts.push((q, 1.0, 0.0, None)); st.view.act = Some(Action::FillDrag { last: q }) }
         (Tool::ControlPoint, _) => control_point(st, q, local, start, ctrl, tol),
         (Tool::Pinch | Tool::Pump | Tool::Iron | Tool::Cutter, _) => {
@@ -2426,26 +2485,15 @@ fn draw_path(st: &mut Studio, pts: &[Pt], brush: &Brush, size: f32) {
 fn type_text(ui: &Ui, st: &mut Studio) {
     if ui.ctx().wants_keyboard_input() { return }
     let ev = ui.input(|i| i.events.clone());
-    let mut done = false;
-    if let Some((_, t)) = &mut st.view.text {
-        for e in ev {
-            match e {
-                Event::Text(s) | Event::Paste(s) => t.push_str(&s),
-                Event::Key { key: Key::Enter, pressed: true, .. } => t.push('\n'),
-                Event::Key { key: Key::Backspace, pressed: true, .. } => { t.pop(); }
-                Event::Key { key: Key::Escape, pressed: true, .. } => done = true,
-                _ => {}
-            }
-        }
-    }
-    if done { finish_text(st) }
+    let Studio { view, opt, .. } = &mut *st;
+    if view.text.as_mut().is_some_and(|t| t.events(&opt.look, &ev)) { finish_text(st) }
 }
 pub fn finish_text(st: &mut Studio) {
-    let Some((at, t)) = st.view.text.take() else { return };
-    if t.trim().is_empty() { return }
+    let Some(t) = st.view.text.take() else { return };
+    if t.text.trim().is_empty() { return }
     let same = t.clone();
-    repeat::did(st, "Text", move |st| if open_layer(st) { st.view.text = Some((at, same.clone())); finish_text(st) });
-    let strokes = rig::text(&t, st.opt.font, st.opt.text_size, at.0, at.1, st.style, st.opt.vertical);
+    repeat::did(st, "Text", move |st| if open_layer(st) { st.view.text = Some(same.clone()); finish_text(st) });
+    let strokes = crate::text_tool::strokes(&t.text, &st.opt.look, t.at.0, t.at.1, st.style);
     let (color, style) = (st.color, st.style as u32 + 1);
     match target(st) {
         Some(d @ Drawing::Vector(_)) => if let Some(v) = d.edit_vector() {
@@ -2587,7 +2635,7 @@ fn pick_rgb(st: &mut Studio, w: Pt) {
     let pm = crate::render::render_frame(&st.project, st.frame, 0.5, true);
     let (x, y) = ((x / 2.0 + pm.width() as f32 / 2.0), (y / 2.0 + pm.height() as f32 / 2.0));
     if x < 0.0 || y < 0.0 { return }
-    if let Some(p) = pm.pixel(x as u32, y as u32) { st.set_color([p.red(), p.green(), p.blue(), 255]) }
+    if let Some(p) = pm.pixel(x as u32, y as u32).filter(|p| p.alpha() > 0).map(|p| p.demultiply()) { st.set_color([p.red(), p.green(), p.blue(), 255]) }
 }
 
 /// Track the feature under the cursor over the following drawings, writing a hook on each.

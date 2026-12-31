@@ -131,7 +131,7 @@ pub fn calm_moves(frame: &eframe::Frame) {
         // SAFETY: the state lives as long as the window (it is never freed: one per run).
         unsafe {
             let state = Box::into_raw(Box::new(Moves::new(GetDpiForWindow(hwnd))));
-            if SetWindowSubclass(hwnd, Some(win::calm), 0x416e_696d, state as usize) == 0 { drop(Box::from_raw(state)) }
+            if SetWindowSubclass(hwnd, Some(win::calm), 0x416e_696d, state as usize) == 0 { drop(Box::from_raw(state)) } else { crate::win_pad::start(hwnd) }
         }
     }
     #[cfg(not(windows))]
@@ -143,12 +143,15 @@ mod win {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
     use windows_sys::Win32::UI::Shell::DefSubclassProc;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, GetWindowRect, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SWP_NOSIZE, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_POINTERDOWN, WM_POINTERUPDATE, WM_WINDOWPOSCHANGING};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, GetWindowRect, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SWP_NOSIZE, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_INPUT, WM_MOUSEWHEEL, WM_POINTERDOWN, WM_POINTERUPDATE, WM_WINDOWPOSCHANGING};
     pub unsafe extern "system" fn calm(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, data: usize) -> LRESULT {
         let m = &mut *(data as *mut super::Moves);
         match msg {
             // The tilt of the pen, on its way to winit.
             WM_POINTERDOWN | WM_POINTERUPDATE => crate::tablet::message(wp),
+            WM_MOUSEWHEEL => if crate::trackpad::wheel(wp) { return 0 },
+            // Passed on: the system frees it.
+            WM_INPUT => crate::win_pad::message(lp),
             WM_ENTERSIZEMOVE => m.enter(),
             WM_WINDOWPOSCHANGING if lp != 0 => {
                 let p = &mut *(lp as *mut WINDOWPOS);

@@ -1,5 +1,6 @@
 //! Open workspace: one full-window canvas with floating panels above it.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::icon_data as ic;
 use crate::icons::{self, Icon};
 use crate::prefs::{Kind, Layout, Prefs, Zone};
@@ -60,6 +61,9 @@ const STRIP: f32 = 42.0;
 const PAD: f32 = 6.0;
 const SEP: f32 = 9.0;
 pub const MIN_SIZE: [f32; 2] = [1040.0, 660.0];
+/// The least the interface scale may leave, in points: tighter, and everything still fits. A tablet
+/// has little more than `MIN_SIZE`, and could not be enlarged at all.
+pub const LEAST: [f32; 2] = [860.0, 500.0];
 const UPPER_MIN: f32 = 290.0;
 /// Playback bar.
 const SLIM: f32 = 54.0;
@@ -90,7 +94,9 @@ fn tools_size(groups: &[Vec<Tool>], cols: usize, labels: bool) -> egui::Vec2 {
 fn host(p: &Prefs) -> Option<Side> { p.docked(Zone::Bottom).iter().copied().find(|s| matches!(s, Side::Timeline | Side::Graph) && !p.folded(*s)) }
 /// A zone without cards takes no room at all (its rectangle is empty). A stack holding the Xsheet
 /// runs over the full height.
-pub fn plan(w: f32, h: f32, p: &Prefs) -> Plan {
+pub fn plan(w: f32, h: f32, p: &Prefs) -> Plan { plan_with(w, h, p, 0.0) }
+/// `lead`: room kept on the left of the menus for the buttons of the window, on a Mac.
+fn plan_with(w: f32, h: f32, p: &Prefs, lead: f32) -> Plan {
     let r = |x0: f32, y0: f32, x1: f32, y1: f32| Rect::from_min_max(pos2(x0, y0), pos2(x1.max(x0 + 1.0), y1.max(y0 + 1.0)));
     let y = GAP + TOP + GAP;
     let dock = p.docked(Zone::Bottom);
@@ -123,7 +129,7 @@ pub fn plan(w: f32, h: f32, p: &Prefs) -> Plan {
     let right = if rw > 0.0 { r(w - GAP - rw, GAP, w - GAP, if tall_r { h - GAP } else { end }) } else { Rect::from_min_size(pos2(w - GAP, GAP), vec2(0.0, 0.0)) };
     // Top row: menus, modes, tool properties, then the right panel, which starts at the top too.
     // The menus are spread out, unless the window is too narrow for the tool properties then.
-    let menu = r(GAP, GAP, GAP + if x1 < 1000.0 { 248.0 } else { MENU }, GAP + TOP);
+    let menu = r(GAP, GAP, GAP + lead + if x1 - lead < 1000.0 { 248.0 } else { MENU }, GAP + TOP);
     // The names of the pages narrow down when there are many, then only the icons stay, then they scroll.
     let (n, space) = (p.tabs().len() as f32, x1 - menu.max.x - GAP * 2.0);
     let tab = ((space - 320.0 - 12.0) / n - 4.0).min(TAB);
@@ -216,7 +222,11 @@ impl Workspace {
         st.sheet.over_layers = false;
         if let Some(a) = self.ask.take() { self.change_pages(a, st) }
         let full = ctx.screen_rect();
-        let mut p = plan(full.width(), full.height(), &st.prefs);
+        #[cfg(target_os = "macos")]
+        let lead = crate::mac_window::buttons(ctx, GAP + TOP / 2.0);
+        #[cfg(not(target_os = "macos"))]
+        let lead = 0.0;
+        let mut p = plan_with(full.width(), full.height(), &st.prefs, lead);
         // The bar of the pages grows and shrinks as its buttons do; the window and the panels resize at once.
         let (room, sides) = (p.modes.width() - 10.0, [p.modes.min.x, p.options.max.x]);
         let (mut edge, mut speed, was) = self.edge.unwrap_or((p.modes.max.x, 0.0, sides));
@@ -239,7 +249,10 @@ impl Workspace {
         if nodes { preview(ctx, st, &p) }
 
         float(ctx, "menu", p.menu, 5.0, |ui| bar(ui, |ui| {
-            let wide = p.menu.width() >= MENU;
+            #[cfg(target_os = "macos")]
+            crate::mac_window::caption(&ui.interact(ui.max_rect(), ui.id().with("caption"), Sense::click_and_drag()));
+            ui.add_space(lead);
+            let wide = p.menu.width() >= MENU + lead;
             ui.spacing_mut().button_padding = if wide { vec2(10.0, 6.0) } else { vec2(5.0, 6.0) };
             if wide { ui.spacing_mut().item_spacing.x = 6.0 }
             menu(ui, st)
@@ -247,7 +260,7 @@ impl Workspace {
         float(ctx, "modes", p.modes, 5.0, |ui| self.modes(ui, st, p.tab, room));
         float(ctx, "viewpill", p.view, 5.0, |ui| bar(ui, |ui| canvas::header(ui, st)));
         float(ctx, "tools", p.tools, PAD, |ui| {
-            egui::ScrollArea::vertical().id_salt("toolscroll").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| self.toolbar(ui, st, p.cols));
+            egui::ScrollArea::vertical().id_salt("toolscroll").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show_list(ui, |ui| self.toolbar(ui, st, p.cols));
             let e = Rect::from_min_max(pos2(p.tools.max.x - 6.0, p.tools.min.y), p.tools.max);
             ui.set_clip_rect(p.tools);
             let g = ui.interact(e, ui.id().with("cols"), Sense::click_and_drag());
@@ -261,7 +274,7 @@ impl Workspace {
             g.on_hover_text("Drag: one column or a grid. Double-click: automatic.");
         });
         float(ctx, "options", p.options, 5.0, |ui| {
-            egui::ScrollArea::horizontal().id_salt("opts").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            egui::ScrollArea::horizontal().id_salt("opts").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show_list(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.add_space(6.0);
                     icons::inline(ui, st.shown_tool().info().0);
@@ -269,6 +282,8 @@ impl Workspace {
                     ui.add_space(6.0);
                     st.as_shown(|st| tools::options(ui, st));
                     ui.add_space(6.0);
+                    #[cfg(target_os = "macos")]
+                    crate::mac_window::caption(&ui.allocate_response(ui.available_size().max(egui::Vec2::ZERO), Sense::click_and_drag()));
                 });
             });
         });
@@ -315,7 +330,7 @@ impl Workspace {
             end += w + 4.0;
         }
         let total = (end - 4.0).max(1.0);
-        egui::ScrollArea::horizontal().id_salt("pages").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| ui.horizontal_centered(|ui| {
+        egui::ScrollArea::horizontal().id_salt("pages").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show_list(ui, |ui| ui.horizontal_centered(|ui| {
             let (bar, _) = ui.allocate_exact_size(vec2(total, 30.0), Sense::hover());
             let mut moving = false;
             for (i, t) in self.tabs.iter_mut().enumerate() {
@@ -755,7 +770,7 @@ impl Workspace {
             });
             ui.weak("Tick to show. Drag rows to reorder.");
             let mut done: Option<(Item, Item)> = None;
-            egui::ScrollArea::vertical().max_height(h - 90.0).auto_shrink(false).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(h - 90.0).auto_shrink(false).show_list(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 // Returns whether the visibility box was clicked.
                 let mut line = |ui: &mut Ui, me: Item, icon: &Icon, name: &str, vis: &mut bool, depth: f32| {
@@ -806,7 +821,7 @@ impl Workspace {
             ui.add_space(2.0);
             let h = h - 52.0;
             if self.tab == KEYS { ui.add_space(6.0); self.keys_tab(ui, st, h - 6.0) } else {
-                egui::ScrollArea::vertical().id_salt(("general", self.tab)).max_height(h).auto_shrink(false).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt(("general", self.tab)).max_height(h).auto_shrink(false).show_list(ui, |ui| {
                     ui.set_max_width(ui.available_width() - 10.0);
                     match self.tab { 0 => self.interface_tab(ui, st), 1 => drawing_tab(ui, st), 2 => viewport_tab(ui, st), 3 => system_tab(ui, st), _ => { ui.add_space(8.0); crate::addons::page(ui, st) } }
                 });
@@ -830,7 +845,7 @@ impl Workspace {
                 let mut p = (st.prefs.scale * 100.0).round() as i32;
                 if widgets::choose(ui, &mut p, &[(75, "75%", ""), (90, "90%", ""), (100, "100%", ""), (110, "110%", ""), (125, "125%", ""), (150, "150%", "")]) { st.prefs.scale = p as f32 / 100.0 }
             });
-            if zoom + 0.01 < st.prefs.scale { widgets::note(ui, &format!("Limited to {:.0}% by the window size.", zoom * 100.0)); }
+            if zoom + 0.01 < st.prefs.scale { widgets::note(ui, &format!("{:.0}% at most in this window: the panels would not fit past that.", zoom * 100.0)); }
             widgets::row(ui, "Accent color", None, |ui| {
                 if icons::btn(ui, &ic::LOOP_BACK, "Default").clicked() { st.prefs.accent = theme::DEFAULT_ACCENT }
                 crate::color_picker::button(ui, "accent", &mut st.prefs.accent);
@@ -886,7 +901,7 @@ impl Workspace {
         });
         ui.weak("Click a shortcut, then press the new keys. Esc cancels.");
         let q = self.filter.to_lowercase();
-        egui::ScrollArea::vertical().id_salt("keys").max_height(h - 62.0).auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("keys").max_height(h - 62.0).auto_shrink(false).show_list(ui, |ui| {
             ui.set_max_width(ui.available_width() - 8.0);
             for group in ["Playback", "Layers and drawings", "Tools", "View", "File and edit"] {
                 let list: Vec<&sc::Def> = defs.iter().filter(|d| d.group == group).filter(|d| {
@@ -989,6 +1004,8 @@ fn viewport_tab(ui: &mut Ui, st: &mut Studio) {
             ui.scope(|ui| if widgets::slider(ui, label, &mut p, 10.0..=400.0) { *v = (p / 100.0).clamp(0.1, 4.0) });
             widgets::note(ui, tip);
         };
+        widgets::check(ui, &mut st.prefs.trackpad, "Two fingers on a trackpad move the view");
+        widgets::note(ui, "Pinch to zoom, turn them (or hold Alt) to turn the canvas. Off: two fingers zoom, like a mouse wheel.");
         pct(ui, "Viewer, compositor and timeline zoom (%)", &mut st.prefs.zoom_speed, "Wheel, pinch, and Ctrl + middle drag. In the Timeline, Ctrl + middle drag only.");
         pct(ui, "Graph zoom, frames (%)", &mut st.prefs.graph_zoom[0], "Ctrl + middle drag sideways in the Graph Editor.");
         pct(ui, "Graph zoom, values (%)", &mut st.prefs.graph_zoom[1], "Ctrl + middle drag up and down in the Graph Editor.");
@@ -1017,7 +1034,11 @@ fn system_tab(ui: &mut Ui, st: &mut Studio) {
         widgets::note(ui, if card { "The graphics card works blurs, glows and colour effects out many times faster. Both give the same picture." } else { "No graphics card the effects can use here: they are worked out on the processor." });
     });
     if !cfg!(windows) {
-        widgets::group(ui, "Pen tablet", |ui| widgets::note(ui, "Pen pressure is only read on Windows for now: here, the pen draws like a mouse."));
+        widgets::group(ui, "Pen tablet", |ui| {
+            widgets::check(ui, &mut st.prefs.wintab, "Read pen pressure");
+            widgets::note(ui, "From any tablet whose driver tells it to the system. Without it, the pen draws like a mouse.");
+            if st.prefs.wintab { widgets::note(ui, if st.view.wintab_found { "The pen tells its pressure." } else { "No pen seen yet: move it over the tablet." }); }
+        });
         return;
     }
     widgets::group(ui, "Pen tablet", |ui| {
@@ -1108,7 +1129,7 @@ fn strip(ui: &mut Ui, id: &str, z: Rect, f: &mut dyn FnMut(&mut Ui)) {
     if z.width() < 4.0 { return }
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(z).id_salt(id));
     c.set_clip_rect(z.intersect(ui.clip_rect()));
-    egui::ScrollArea::horizontal().id_salt(id).auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(&mut c, |ui| {
+    egui::ScrollArea::horizontal().id_salt(id).auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show_list(&mut c, |ui| {
         ui.horizontal_centered(|ui| { ui.spacing_mut().item_spacing.x = 4.0; f(ui) });
     });
 }
@@ -1241,7 +1262,7 @@ fn card_body(ui: &mut Ui, st: &mut Studio, s: Side, body: Rect) -> f32 {
         Side::Brushes => { c.set_clip_rect(Rect::from_min_max(body.min - vec2(9.0, 5.0), body.max + vec2(9.0, 9.0)).intersect(ui.clip_rect())); st.as_shown(|st| brush_panel::ui(&mut c, st)); 0.0 }
         Side::Stage => { c.horizontal(|ui| panels::outliner_header(ui, st)); panels::outliner(&mut c, st); 0.0 }
         _ => {
-            let out = egui::ScrollArea::vertical().id_salt(("scroll", s)).auto_shrink(false).show(&mut c, |ui| {
+            let out = egui::ScrollArea::vertical().id_salt(("scroll", s)).auto_shrink(false).show_list(&mut c, |ui| {
                 ui.set_max_width((ui.available_width() - 7.0).max(40.0));
                 let y = ui.cursor().min.y;
                 match s {
@@ -1273,7 +1294,12 @@ fn preview(ctx: &egui::Context, st: &mut Studio, p: &Plan) {
         let (q, resp) = ui.allocate_exact_size(r.size(), Sense::click_and_drag());
         let round = 16.0_f32.min(size.y / 4.0);
         let b = st.project.background;
-        ui.painter().rect_filled(q, round, Color32::from_rgb(b[0], b[1], b[2]));
+        if b[3] < 255 {
+            canvas::chequer(ui.painter(), &[q.left_top(), q.right_top(), q.right_bottom(), q.left_bottom()]);
+            // Its corners stay round.
+            for (c, d) in [(q.left_top(), vec2(1.0, 1.0)), (q.right_top(), vec2(-1.0, 1.0)), (q.right_bottom(), vec2(-1.0, -1.0)), (q.left_bottom(), vec2(1.0, -1.0))] { timeline::notch(ui.painter(), c, d, round, theme::canvas()) }
+        }
+        ui.painter().rect_filled(q, round, Color32::from_rgba_unmultiplied(b[0], b[1], b[2], b[3]));
         // Steps, so resizing does not render the scene again at every pixel.
         let px = size.x * st.nodes.close.0 * ctx.pixels_per_point() / st.project.width as f32;
         let scale = if px > 0.5 && !st.playing { 1.0 } else if px > 0.25 { 0.5 } else { 0.25 };
@@ -1320,7 +1346,13 @@ fn preview(ctx: &egui::Context, st: &mut Studio, p: &Plan) {
         let over = resp.contains_pointer() || ui.rect_contains_pointer(q);
         if over {
             let (wheel, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-            let k = (wheel * 0.003 * st.prefs.zoom_speed).exp() * pinch.powf(st.prefs.zoom_speed);
+            let nav = st.view.nav.take();
+            let k = if st.view.fingers || nav.is_some() { 1.0 } else { (wheel * 0.003 * st.prefs.zoom_speed).exp() * pinch.powf(st.prefs.zoom_speed) };
+            if let Some(n) = nav {
+                closer(&mut st.nodes.close, n.zoom, ((n.middle - q.min) / q.size()).to_pos2());
+                let (k, c) = st.nodes.close;
+                st.nodes.close = if n.fit { (1.0, pos2(0.5, 0.5)) } else { (k, within(k, c - n.shift / q.size() / k)) };
+            }
             if let (true, Some(m)) = (k != 1.0, ui.input(|i| i.pointer.hover_pos())) { closer(&mut st.nodes.close, k, ((m - q.min) / q.size()).to_pos2()) }
             // The corner mark only shows when it can be used.
             let c = q.left_bottom() + vec2(5.0, -5.0);
@@ -1333,7 +1365,7 @@ fn preview(ctx: &egui::Context, st: &mut Studio, p: &Plan) {
     let gap = if grid > 0.0 { 6.0 } else { 0.0 };
     let w = node_editor::header_width(st).min((p.view.min.x - p.free.min.x - GAP - grid - gap).max(48.0));
     float(ctx, "nodebar", Rect::from_min_size(pos2(p.free.min.x, p.view.min.y), vec2(w, STRIP)), 5.0, |ui| {
-        egui::ScrollArea::horizontal().id_salt("nodebar").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| bar(ui, |ui| node_editor::header(ui, st)));
+        egui::ScrollArea::horizontal().id_salt("nodebar").auto_shrink(false).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show_list(ui, |ui| bar(ui, |ui| node_editor::header(ui, st)));
     });
     if grid > 0.0 { float(ctx, "nodegrid", Rect::from_min_size(pos2(p.free.min.x + w + gap, p.view.min.y), vec2(grid, STRIP)), 5.0, |ui| bar(ui, |ui| node_editor::grid_button(ui, st))); }
 }
@@ -1478,7 +1510,7 @@ fn page_button(p: &egui::Painter, r: Rect, icon: &Icon, name: &str, w: f32, c: C
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SIZES: [(f32, f32); 6] = [(MIN_SIZE[0], MIN_SIZE[1]), (1280.0, 720.0), (1345.0, 823.0), (1600.0, 950.0), (1920.0, 1080.0), (3840.0, 2160.0)];
+    const SIZES: [(f32, f32); 9] = [(LEAST[0], LEAST[1]), (LEAST[0], 1200.0), (2000.0, LEAST[1]), (MIN_SIZE[0], MIN_SIZE[1]), (1280.0, 720.0), (1345.0, 823.0), (1600.0, 950.0), (1920.0, 1080.0), (3840.0, 2160.0)];
     fn variants() -> Vec<Prefs> {
         let mut v = vec![Prefs::default(), Prefs { labels: true, ..Default::default() }, { let mut p = Prefs::default(); p.now().widths = [2000.0; 2]; p }];
         let mut one = Prefs::default();
@@ -1526,7 +1558,7 @@ mod tests {
                         // Menus, modes, tool properties, right panel: strictly in that order, on the top edge.
                         let row = [l.menu, l.modes, l.options, l.right];
                         for (a, b) in row.iter().zip(&row[1..]) { assert!(a.max.x <= b.min.x && a.min.y == GAP && b.min.y == GAP) }
-                        assert!(l.options.width() >= 60.0, "{w}x{h} {:?}", l.options);
+                        assert!(l.options.width() >= if w < MIN_SIZE[0] { 44.0 } else { 60.0 }, "{w}x{h} {:?}", l.options);
                         assert_eq!((l.view.max.x, l.view.min.y), (l.options.max.x, l.options.max.y + GAP));
                         if p.list(true).contains(&Side::Xsheet) { assert_eq!(l.right.max.y, h - GAP, "the Xsheet runs the full height") }
                         assert!(host(&p).is_some() != (l.play.width() > 0.0), "playback is always somewhere, once");

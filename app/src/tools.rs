@@ -35,7 +35,7 @@ impl Tool {
     pub fn label(self) -> &'static str {
         match self {
             PaintBrush => "Paint", Geometric => "Shapes", StylePicker => "Picker", ControlPoint => "Points",
-            Finger => "Smudge", Animate => "Animate", Select => "Select", Skeleton => "Skeleton", OutOfPeg => "Off pegs", t => t.name(),
+            Type => "Text", Finger => "Smudge", Animate => "Animate", Select => "Select", Skeleton => "Skeleton", OutOfPeg => "Off pegs", t => t.name(),
         }
     }
     pub fn info(self) -> (&'static Icon, &'static str) {
@@ -44,7 +44,7 @@ impl Tool {
             Select => (&ic::TOOL_SELECTION, "Selection  (S)\nRectangle, freehand or polyline\nDrag the round mark, or Alt + click, to place the anchor point"),
             Brush => (&ic::TOOL_BRUSH, "Brush  (B)"),
             Geometric => (&ic::TOOL_GEOMETRIC, "Geometric  (G)"),
-            Type => (&ic::TOOL_TYPE, "Type  (Y)"),
+            Type => (&ic::TOOL_TYPE, "Text  (Y)\nOn a raster, Toonz Raster or vector layer"),
             Fill => (&ic::TOOL_FILL, "Fill  (F)"),
             PaintBrush => (&ic::TOOL_PAINTBRUSH, "Paint Brush  (P)\nPaint areas without covering lines"),
             Eraser => (&ic::TOOL_ERASER, "Eraser  (E)"),
@@ -114,9 +114,7 @@ pub struct Opts {
     pub behind: bool,
     pub shape: Shape,
     pub sides: u32,
-    pub font: usize,
-    pub text_size: f32,
-    pub vertical: bool,
+    pub look: crate::text_tool::Look,
     pub fill: Region,
     pub fill_target: Target,
     pub gap: u32,
@@ -154,7 +152,7 @@ impl Default for Opts {
             anim: AnimMode::All, lock_x: false, lock_y: false, global_key: false, link_scale: false, auto_select: false, select: Region::Freehand,
             keep_width: false, keep_shape: false, include_touching: true, size: 8.0, hardness: 1.0, accuracy: 60.0, smooth: 2.0, pressure: true,
             under: false, auto_close: false, auto_fill: false, auto_group: false, lock_alpha: false, behind: false,
-            shape: Shape::Rectangle, sides: 5, font: 0, text_size: 120.0, vertical: false, fill: Region::Normal,
+            shape: Shape::Rectangle, sides: 5, look: Default::default(), fill: Region::Normal,
             fill_target: Target::Areas, gap: 0, tolerance: 60, fill_selective: false, fill_all: false, erase: Region::Normal,
             erase_target: Target::Both, erase_selective: false, invert: false, frame_range: false, paint_target: Target::Areas, pick_image: false,
             tape: TapeMode::EndToEnd, tape_rect: false, tape_join: true, tape_smooth: false, tape_dist: 20.0, tape_angle: 60.0,
@@ -468,11 +466,32 @@ pub fn options(ui: &mut Ui, st: &mut Studio) {
             } else { num(ui, "Hardness", &mut o.hardness, 0.0, 1.0) }
         }
         Type => {
-            egui::ComboBox::from_id_salt("font").width(130.0).selected_text(crate::rig::FONTS[o.font].0).show_ui(ui, |ui| {
-                for (i, f) in crate::rig::FONTS.iter().enumerate() { ui.selectable_value(&mut o.font, i, f.0); }
-            });
-            num(ui, "Size", &mut o.text_size, 4.0, 2000.0);
-            flag(ui, "Vertical", &mut o.vertical);
+            use crate::text_tool::{font, Align};
+            let l = &mut o.look;
+            let choices = |ui: &mut Ui, l: &mut crate::text_tool::Look| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let letter = |ui: &mut Ui, on: &mut bool, t: egui::RichText, tip: &str| if ui.add(egui::Button::new(t).min_size(egui::vec2(26.0, 26.0)).rounding(8.0).selected(*on)).on_hover_text(tip).clicked() { *on = !*on };
+                letter(ui, &mut l.bold, egui::RichText::new("B").strong(), "Bold");
+                letter(ui, &mut l.italic, egui::RichText::new("I").italics(), "Italic");
+                ui.add_space(4.0);
+                for (a, tip) in [(Align::Left, "Left"), (Align::Center, "Centred"), (Align::Right, "Right")] {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
+                    let on = l.align == a;
+                    ui.painter().rect_filled(r, 8.0, if on { theme::accent() } else if resp.hovered() { theme::hover() } else { egui::Color32::TRANSPARENT });
+                    for (i, w) in [14.0, 8.0, 12.0].into_iter().enumerate() {
+                        let x = match a { Align::Left => -7.0, Align::Center => -w / 2.0, Align::Right => 7.0 - w };
+                        let p = r.center() + egui::vec2(x, i as f32 * 4.5 - 4.5);
+                        ui.painter().line_segment([p, p + egui::vec2(w, 0.0)], egui::Stroke::new(1.6_f32, if on { theme::on_accent() } else { theme::text() }));
+                    }
+                    if resp.on_hover_text(tip).clicked() { l.align = a }
+                }
+            };
+            font(ui, l);
+            if ui.layout().is_horizontal() { ui.scope(|ui| choices(ui, l)); } else { ui.horizontal(|ui| choices(ui, l)); }
+            num(ui, "Size", &mut l.size, 4.0, 2000.0);
+            num(ui, "Lines", &mut l.line, 0.5, 3.0);
+            num(ui, "Letters", &mut l.track, -50.0, 200.0);
+            flag(ui, "Vertical", &mut l.vertical);
             ui.weak(if st.view.text.is_some() { "Esc to finish" } else { "Click to place text" });
         }
         Fill => {
@@ -546,7 +565,7 @@ pub fn options(ui: &mut Ui, st: &mut Studio) {
             ui.label(format!("{:.1} px   {:.1}°   dx {:.1}   dy {:.1}", x.hypot(y), y.atan2(x).to_degrees(), x, y));
         } else { ui.weak("Drag to measure"); } }
         Rotate => if icons::labeled(ui, &ic::LOOP_BACK, "Reset").on_hover_text("Turn the view back upright  (Ctrl Shift Space)").clicked() { st.view.turn_to(0.0) },
-        Hand | Zoom => if icons::labeled(ui, &ic::ZOOM_ALL, "Fit").clicked() { st.view.fit = true },
+        Hand | Zoom => if icons::labeled(ui, &ic::ZOOM_ALL, "Fit").clicked() { st.view.whole() },
     }
 }
 

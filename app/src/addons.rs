@@ -4,6 +4,7 @@
 //! files, the network or other programs; Python can, and the app asks first. The guide is
 //! `addons/guide.html`.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::icon_data as ic;
 use crate::node_fx::{Sock, Spec};
 use crate::{icons, theme, widgets};
@@ -532,7 +533,7 @@ pub fn window(ctx: &egui::Context, st: &mut Studio) {
         });
         match &ask.out {
             Err(e) => { ui.add(egui::Label::new(egui::RichText::new(e).color(bad())).wrap()); }
-            Ok(v) if !v.is_empty() => { egui::ScrollArea::vertical().id_salt("said").max_height(160.0).show(ui, |ui| for l in v { ui.add(egui::Label::new(egui::RichText::new(l).size(11.5).color(theme::soft())).wrap()); }); }
+            Ok(v) if !v.is_empty() => { egui::ScrollArea::vertical().id_salt("said").max_height(160.0).show_list(ui, |ui| for l in v { ui.add(egui::Label::new(egui::RichText::new(l).size(11.5).color(theme::soft())).wrap()); }); }
             _ => {}
         }
     });
@@ -549,7 +550,7 @@ pub fn page(ui: &mut Ui, st: &mut Studio) {
     let mut again = false;
     ui.horizontal_wrapped(|ui| {
         if icons::labeled(ui, &ic::IMPORT, "Install…").on_hover_text("An addon in a .zip. It can also be dropped on the window.").clicked() {
-            if let Some(p) = rfd::FileDialog::new().add_filter("Addon", &["zip"]).pick_file() { install(st, &p) }
+            if let Some(p) = crate::web::FileDialog::new().add_filter("Addon", &["zip"]).pick_file() { install(st, &p) }
         }
         if icons::labeled(ui, &ic::ADD, "New addon…").on_hover_text("A folder with an effect and a command that work, to start from").clicked() { st.addons.new = Some("My addon".into()) }
         if icons::labeled(ui, &ic::FILE_FOLDER, "Open folder").clicked() { if let Some(d) = own_dir() { let _ = std::fs::create_dir_all(&d); show_folder(&d) } }
@@ -574,7 +575,7 @@ pub fn page(ui: &mut Ui, st: &mut Studio) {
     if let Some(n) = &st.addons.note { let (t, c) = match n { Ok(t) => (t, theme::soft()), Err(t) => (t, bad()) }; ui.add(egui::Label::new(egui::RichText::new(t).size(11.5).color(c)).wrap()); }
     ui.horizontal(|ui| {
         let t = st.addons.python.as_ref().map_or("Python: not found".to_string(), |p| format!("Python: {}", p.display()));
-        if icons::btn(ui, &ic::FILE_FOLDER, "Choose the Python that runs the commands").clicked() { if let Some(p) = rfd::FileDialog::new().add_filter("Python", &["exe"]).pick_file() { st.prefs.python = Some(p); again = true } }
+        if icons::btn(ui, &ic::FILE_FOLDER, "Choose the Python that runs the commands").clicked() { if let Some(p) = crate::web::FileDialog::new().add_filter("Python", &["exe"]).pick_file() { st.prefs.python = Some(p); again = true } }
         if st.prefs.python.is_some() && icons::btn(ui, &ic::X, "Back to the Python found by itself").clicked() { st.prefs.python = None; again = true }
         ui.add(egui::Label::new(egui::RichText::new(t).size(11.0).color(theme::dim())).truncate());
     });
@@ -1079,6 +1080,23 @@ mod shots {
         };
         for (n, on) in [("none", 0), ("one", 1), ("two", 2)] { shot(&format!("curve-{n}-graph"), &mut curves(on, false), None) }
         shot("curve-new-graph", &mut curves(2, true), None);
+        // Handles of a curve, one of them selected alone, being scaled by a number.
+        let mut st = fresh();
+        crate::modifier_panel::sample(&mut st, 1);
+        crate::curve_editor::sample_handles(&mut st);
+        shot("handles-graph", &mut st, None);
+        // Text being typed on a transparent background, then the document's settings.
+        let mut st = fresh();
+        st.project.background[3] = 0;
+        st.tool = crate::tools::Tool::Type;
+        (st.opt.look.size, st.opt.look.bold, st.opt.look.align) = (260.0, true, crate::text_tool::Align::Center);
+        let mut t = crate::text_tool::Typing::new((0.0, -40.0));
+        t.events(&st.opt.look, &[egui::Event::Text("Voilà".into()), egui::Event::Text("\nAniNim".into())]);
+        st.view.text = Some(t);
+        shot("text", &mut st, None);
+        st.view.text = None;
+        st.setup_document();
+        shot("clear-setup", &mut st, None);
         // The documentation: the scene `cube.anm`, beside the `app` folder.
         let scene = crate::io::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../cube.anm")).expect("cube.anm");
         let demo = |frame: usize| {

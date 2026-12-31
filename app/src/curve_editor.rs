@@ -1,5 +1,6 @@
 //! Interactive keyframe curve editor for stage objects and FX nodes.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::curve::*;
 use crate::icon_data as ic;
 use crate::icons;
@@ -13,7 +14,7 @@ pub enum Owner { Object(u32), Node(u32) }
 pub type Chan = (Owner, usize);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Mode { Move, Scale }
+enum Mode { Move, Rotate, Scale }
 #[derive(Clone)]
 struct Xform {
     mode: Mode,
@@ -23,9 +24,11 @@ struct Xform {
     /// G / S: ends on click. Otherwise ends on release.
     modal: bool,
     axis: Option<bool>,
+    /// A number typed replaces the pointer.
+    typed: crate::typed::Typed,
 }
 
-enum Drag { Pan, Box(Pos2), Scrub, Handle(Chan, u32, bool),
+enum Drag { Pan, /** With the keys whose handles were shown as it began. */ Box(Pos2, HashSet<(Chan, u32)>), Scrub,
     /// Ctrl + middle drag: frames and values zoom apart about the start, given as (frame, value).
     Zoom { at: Pos2, f: f32, v: f32 } }
 
@@ -34,6 +37,9 @@ pub struct CurveEd {
     pub(crate) center: (f32, f32),
     pub(crate) scale: (f32, f32),
     pub sel: HashSet<(Chan, u32)>,
+    /// Handles selected without their key (true: the left one). Their key is in `sel` all the same:
+    /// it is the one being set, but only these move.
+    tips: HashSet<(Chan, u32, bool)>,
     pub active: Option<Chan>,
     /// Curves selected with the active one. Those of the selected keys count too: see `chosen`.
     pub picked: HashSet<Chan>,
@@ -45,21 +51,28 @@ pub struct CurveEd {
     snap: bool,
     all_objects: bool,
     show_handles: bool,
+    /// Several keys turn and scale each about itself: only their handles change.
+    each: bool,
     clip: Vec<(Chan, Key)>,
     xform: Option<Xform>,
     drag: Option<Drag>,
     home: bool,
+    /// On its way there: how far, and the centre and scale it left.
+    way: Option<(f32, Pt2, Pt2)>,
     search: String,
 }
 impl Default for CurveEd {
     fn default() -> Self {
         Self {
-            center: (12.0, 0.0), scale: (14.0, 1.0), sel: HashSet::new(), active: None, picked: HashSet::new(), from_sheet: Default::default(), mods: Default::default(), normalize: false, snap: true,
-            all_objects: false, show_handles: true, clip: vec![], xform: None, drag: None, home: true, search: String::new(),
+            center: (12.0, 0.0), scale: (14.0, 1.0), sel: HashSet::new(), tips: HashSet::new(), active: None, picked: HashSet::new(), from_sheet: Default::default(), mods: Default::default(), normalize: false, snap: true,
+            all_objects: false, show_handles: true, each: false, clip: vec![], xform: None, drag: None, home: true, way: None, search: String::new(),
         }
     }
 }
+type Pt2 = (f32, f32);
 impl CurveEd {
+    /// Frame the curves, the view gliding there.
+    fn frame(&mut self) { (self.home, self.way) = (true, Some((0.0, self.center, self.scale))) }
     pub fn modal(&self) -> bool { self.xform.as_ref().is_some_and(|x| x.modal) }
     /// Curves came or went: what was selected may be another one now.
     pub fn forget(&mut self) { self.sel.clear(); self.picked.clear(); self.active = None }
@@ -173,10 +186,10 @@ pub fn header(ui: &mut Ui, st: &mut Studio) {
     icons::menu(ui, &ic::KEYFRAME, "Key", |ui| key_menu(ui, st));
     let snap = st.curves.snap;
     icons::toggle(ui, &mut st.curves.snap, if snap { &ic::SNAP_ON } else { &ic::SNAP_OFF }, "Snap keys to whole frames (Ctrl inverts)");
-    if icons::btn(ui, &ic::ZOOM_ALL, "Frame all  (Home)").clicked() { st.curves.home = true }
+    if icons::btn(ui, &ic::ZOOM_ALL, "Frame all  (Home)").clicked() { st.curves.frame() }
     icons::menu(ui, &ic::HIDE_OFF, "View", |ui| {
         let e = &mut st.curves;
-        for (v, t) in [(&mut e.all_objects, "All objects"), (&mut e.show_handles, "Handles"), (&mut e.normalize, "Normalize")] { crate::widgets::check(ui, v, t); }
+        for (v, t) in [(&mut e.all_objects, "All objects"), (&mut e.show_handles, "Handles"), (&mut e.normalize, "Normalize"), (&mut e.each, "Rotate and scale each key on its own")] { crate::widgets::check(ui, v, t); }
     });
 }
 fn handle_icon(h: Handle) -> &'static icons::Icon {
@@ -205,7 +218,7 @@ fn list(ui: &mut Ui, st: &mut Studio) {
     let q = st.curves.search.to_lowercase();
     let gs = groups(st);
     let (on, order) = (chosen(st), listed(st).into_iter().filter(|c| q.is_empty() || channel(st, *c).is_some_and(|c| c.name.to_lowercase().contains(&q))).collect::<Vec<_>>());
-    egui::ScrollArea::vertical().id_salt("chlist").auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("chlist").auto_shrink(false).show_list(ui, |ui| {
         ui.spacing_mut().item_spacing = vec2(3.0, 2.0);
         for (o, name, n) in gs {
             egui::CollapsingHeader::new(name).id_salt(o).default_open(true).show(ui, |ui| {
@@ -449,6 +462,8 @@ fn tick(span: f32, px: f32) -> f32 {
 fn plot(ui: &mut Ui, st: &mut Studio) {
     let (rect, resp) = ui.allocate_exact_size(ui.available_size().max(vec2(20.0, 20.0)), Sense::click_and_drag());
     let chans = shown(st);
+    let e = &mut st.curves;
+    e.tips.retain(|t| e.sel.contains(&(t.0, t.1)));
     if st.curves.home { home(st, &chans, rect); st.curves.home = false }
     // A view that went infinite, NaN, flat or reversed (a zero-sized panel while pages switch,
     // keys far out) is framed again rather than drawn.
@@ -459,7 +474,16 @@ fn plot(ui: &mut Ui, st: &mut Studio) {
         let (c, sc) = (st.curves.center, st.curves.scale);
         if !(ok(c.0) && ok(c.1) && ok(sc.0) && ok(sc.1) && sc.0 > 0.0 && sc.1 > 0.0) { st.curves.center = (0.0, 0.0); st.curves.scale = (8.0, 1.0) }
     }
-    let m = Map { r: rect, c: st.curves.center, s: st.curves.scale };
+    let mut m = Map { r: rect, c: st.curves.center, s: st.curves.scale };
+    if let Some((t, c, s)) = &mut st.curves.way {
+        *t += ui.input(|i| i.stable_dt).min(0.05) / 0.24;
+        if *t >= 1.0 || !(s.0 > 0.0 && s.1 > 0.0) { st.curves.way = None } else {
+            let k = *t * *t * (3.0 - 2.0 * *t);
+            m.s = (s.0 * (m.s.0 / s.0).powf(k), s.1 * (m.s.1 / s.1).powf(k));
+            m.c = (c.0 + (m.c.0 - c.0) * k, c.1 + (m.c.1 - c.1) * k);
+            ui.ctx().request_repaint();
+        }
+    }
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 12.0, theme::sunk());
     // grid
@@ -503,6 +527,7 @@ fn plot(ui: &mut Ui, st: &mut Studio) {
     }
     // curves
     let on = chosen(st);
+    let armed = handled(st);
     // Lines and keys already drawn: where a curve of the same object runs over one of them, both
     // colours alternate, and its key is a ring around the other.
     let (mut drawn, mut dots): (Vec<(Owner, Vec<Pos2>)>, Vec<(Owner, Pos2)>) = (vec![], vec![]);
@@ -528,15 +553,18 @@ fn plot(ui: &mut Ui, st: &mut Studio) {
         for part in seen_parts(&line, &under) { p.add(egui::Shape::line(part.to_vec(), stroke)); }
         drawn.push((c.0, line));
         if let Some((f, v)) = held { p.circle_stroke(m.p(n, f, v), 4.0, Stroke::new(1.6_f32, theme::held())); }
-        for k in &ch.keys {
+        for (i, k) in ch.keys.iter().enumerate() {
             let q = m.p(n, k.frame, k.value);
-            let sel = st.curves.sel.contains(&(*c, k.id));
-            if st.curves.show_handles && sel && !ch.locked {
-                for (h, t) in [(k.l, k.lt), (k.r, k.rt)] {
+            let on = st.curves.sel.contains(&(*c, k.id));
+            let sel = whole(st, *c, k.id);
+            if armed.contains(&(*c, k.id)) {
+                for (h, t, left) in arms(&ch, i, on) {
+                    let lit = sel || st.curves.tips.contains(&(*c, k.id, left));
                     let hp = m.p(n, k.frame + h.0, k.value + h.1);
                     let hc = theme::tone(match t { Handle::Free => Color32::GRAY, Handle::Aligned => Color32::from_rgb(220, 130, 190), Handle::Vector => Color32::from_rgb(110, 190, 90), Handle::AutoClamped => Color32::from_rgb(220, 190, 80) });
-                    p.line_segment([q, hp], Stroke::new(1.0_f32, hc));
-                    p.circle(hp, 4.0, theme::canvas(), Stroke::new(1.3_f32, hc));
+                    let hc = if on { hc } else { hc.gamma_multiply(0.45) };
+                    p.line_segment([q, hp], Stroke::new(if lit { 1.6_f32 } else { 1.0 }, hc));
+                    p.circle(hp, if lit { 4.5 } else { 4.0 }, if lit { theme::select() } else { theme::canvas() }, Stroke::new(1.3_f32, hc));
                 }
             }
             if dots.iter().any(|d| d.0 == c.0 && d.1.distance(q) < 1.0) {
@@ -563,7 +591,7 @@ fn plot(ui: &mut Ui, st: &mut Studio) {
     if chans.is_empty() {
         p.text(rect.center() - vec2(0.0, 22.0), Align2::CENTER_CENTER, "Pick a curve on the left, then Ctrl+click here or press I", FontId::proportional(12.0), theme::dim());
     }
-    if let Some(Drag::Box(a)) = &st.curves.drag {
+    if let Some(Drag::Box(a, _)) = &st.curves.drag {
         if let Some(b) = resp.interact_pointer_pos() {
             // A faint tint and a crisp edge: keys, handles and curves stay visible through it.
             let c = theme::accent();
@@ -627,15 +655,37 @@ fn hit_key(st: &Studio, m: Map, chans: &[Chan], q: Pos2) -> Option<(Chan, u32)> 
     }
     best.1
 }
+/// A key selected as a whole, not by one of its handles only.
+fn whole(st: &Studio, c: Chan, id: u32) -> bool { let e = &st.curves; e.sel.contains(&(c, id)) && ![true, false].iter().any(|l| e.tips.contains(&(c, id, *l))) }
+/// The keys whose handles are shown: the selected ones, and all those of the selected curves.
+fn handled(st: &Studio) -> HashSet<(Chan, u32)> {
+    if !st.curves.show_handles { return HashSet::new() }
+    chosen(st).into_iter().filter_map(|c| Some((c, channel(st, c).filter(|c| !c.locked && c.visible)?))).flat_map(|(c, ch)| ch.keys.iter().map(move |k| (c, k.id))).collect()
+}
+/// The handles of a key that are shown: offset, kind, and whether it is the left one. Both when it
+/// is selected, otherwise those that shape the curve.
+fn arms(ch: &Channel, i: usize, on: bool) -> impl Iterator<Item = ((f32, f32), Handle, bool)> {
+    let k = &ch.keys[i];
+    let bezier = |i: usize| ch.keys[i].interp == Interp::Bezier;
+    let (l, r) = (on || i > 0 && bezier(i - 1), on || i + 1 < ch.keys.len() && bezier(i));
+    [l.then_some((k.l, k.lt, true)), r.then_some((k.r, k.rt, false))].into_iter().flatten()
+}
+/// The handle under the pointer, unless a key is nearer.
 fn hit_handle(st: &Studio, m: Map, q: Pos2) -> Option<(Chan, u32, bool)> {
-    if !st.curves.show_handles { return None }
-    st.curves.sel.iter().find_map(|(c, id)| {
-        let n = norm(st, *c);
-        let ch = channel(st, *c).filter(|c| !c.locked && c.visible)?;
-        let k = ch.keys.iter().find(|k| k.id == *id)?;
-        [(k.l, true), (k.r, false)].into_iter()
-            .find(|(h, _)| m.p(n, k.frame + h.0, k.value + h.1).distance(q) < 7.0).map(|(_, l)| (*c, *id, l))
-    })
+    let (mut best, mut key) = ((7.0, None), f32::MAX);
+    for (c, id) in handled(st) {
+        let (n, Some(ch)) = (norm(st, c), channel(st, c)) else { continue };
+        let Some(i) = ch.keys.iter().position(|k| k.id == id) else { continue };
+        let k = &ch.keys[i];
+        key = key.min(m.p(n, k.frame, k.value).distance(q));
+        let on = st.curves.sel.contains(&(c, id));
+        for (h, _, left) in arms(ch, i, on) {
+            // Of two in one place, that of the selected key.
+            let d = m.p(n, k.frame + h.0, k.value + h.1).distance(q) - if on { 0.5 } else { 0.0 };
+            if d < best.0 { best = (d, Some((c, id, left))) }
+        }
+    }
+    best.1.filter(|_| best.0 < key)
 }
 fn hit_curve(st: &Studio, m: Map, chans: &[Chan], q: Pos2) -> Option<Chan> {
     active_first(st, chans).into_iter().find(|c| {
@@ -650,50 +700,81 @@ fn hit_curve(st: &Studio, m: Map, chans: &[Chan], q: Pos2) -> Option<Chan> {
 fn begin_xform(st: &mut Studio, mode: Mode, origin: Pos2, modal: bool) {
     let set: HashSet<Chan> = st.curves.sel.iter().map(|s| s.0).collect();
     let before = set.into_iter().filter_map(|c| Some((c, channel(st, c).filter(|c| !c.locked)?.clone()))).collect();
-    st.curves.xform = Some(Xform { mode, origin, before, modal, axis: None });
+    st.curves.xform = Some(Xform { mode, origin, before, modal, axis: None, typed: Default::default() });
 }
+
+/// The middle of the keys being transformed, on screen.
+fn middle(st: &Studio, x: &Xform, m: Map) -> Pos2 {
+    let (mut sum, mut n) = (egui::Vec2::ZERO, 0.0);
+    for (c, old) in &x.before {
+        let to = norm(st, *c);
+        for k in old.keys.iter().filter(|k| st.curves.sel.contains(&(*c, k.id))) { sum += m.p(to, k.frame, k.value).to_vec2(); n += 1.0 }
+    }
+    if n > 0.0 { (sum / n).to_pos2() } else { x.origin }
+}
+fn turned(v: egui::Vec2, a: f32) -> egui::Vec2 { let (s, c) = a.sin_cos(); vec2(v.x * c - v.y * s, v.x * s + v.y * c) }
 
 fn update_xform(st: &mut Studio, m: Map, q: Pos2, snap: bool) {
     let Some(x) = st.curves.xform.clone() else { return };
-    let sel: Vec<_> = st.curves.sel.iter().copied().collect();
-    let pivot = {
-        let v: Vec<f32> = x.before.iter().flat_map(|(c, ch)| ch.keys.iter().filter(|k| sel.contains(&(*c, k.id))).map(|k| k.frame).collect::<Vec<_>>()).collect();
-        v.iter().sum::<f32>() / v.len().max(1) as f32
-    };
+    let mid = middle(st, &x, m);
+    let typed = x.typed.on().then(|| x.typed.value());
+    // How far the pointer went, or the number typed: along the frames, unless Y says otherwise.
+    let (dx, dy) = match typed { Some(v) => { let v = v.unwrap_or(0.0); if x.axis == Some(false) { (0.0, v) } else { (v, 0.0) } } None => (m.f(q.x) - m.f(x.origin.x), m.v(q.y) - m.v(x.origin.y)) };
+    let (dx, dy) = (if x.axis == Some(false) { 0.0 } else { dx }, if x.axis == Some(true) { 0.0 } else { dy });
+    let by = match typed { Some(v) => v.unwrap_or(1.0), None => {
+        // Away from the middle, larger; begun close to it, no faster than from 60 points.
+        let from = x.origin.distance(mid);
+        (1.0 + (q.distance(mid) - from) / from.max(60.0)).max(0.0)
+    } };
+    let (kx, ky) = (if x.axis == Some(false) { 1.0 } else { by }, if x.axis == Some(true) { 1.0 } else { by });
+    // Clockwise on screen; a number typed turns the other way, as in Blender.
+    let angle = match typed { Some(v) => -v.unwrap_or(0.0).to_radians(), None => {
+        let (a, b) = (x.origin - mid, q - mid);
+        if a.length() < 1.0 || b.length() < 1.0 { 0.0 } else { (a.x * b.y - a.y * b.x).atan2(a.x * b.x + a.y * b.y) }
+    } };
+    let full: Vec<(Chan, f32)> = x.before.iter().flat_map(|(c, ch)| ch.keys.iter().filter(|k| whole(st, *c, k.id)).map(|k| (*c, k.frame)).collect::<Vec<_>>()).collect();
+    let pivot = full.iter().map(|k| k.1).sum::<f32>() / full.len().max(1) as f32;
+    // On one frame, a key has nothing to turn or grow about but itself: its handles do.
+    let own = st.curves.each || full.iter().all(|k| (k.1 - pivot).abs() < 0.01);
     for (c, old) in &x.before {
         let n = norm(st, *c);
         let mut ch = old.clone();
-        let keys: Vec<u32> = sel.iter().filter(|s| s.0 == *c).map(|s| s.1).collect();
         let vp = {
-            let v: Vec<f32> = old.keys.iter().filter(|k| keys.contains(&k.id)).map(|k| k.value).collect();
+            let v: Vec<f32> = old.keys.iter().filter(|k| whole(st, *c, k.id)).map(|k| k.value).collect();
             v.iter().sum::<f32>() / v.len().max(1) as f32
         };
-        for k in ch.keys.iter_mut().filter(|k| keys.contains(&k.id)) {
+        // A handle turned as it is seen.
+        let px = vec2(m.s.0, -m.s.1 * n.1);
+        let turn = |h: (f32, f32)| { let v = turned(vec2(h.0, h.1) * px, angle) / px; (v.x, v.y) };
+        for k in ch.keys.iter_mut().filter(|k| whole(st, *c, k.id)) {
             match x.mode {
-                Mode::Move => {
-                    if x.axis != Some(false) {
-                        k.frame += m.f(q.x) - m.f(x.origin.x);
-                    }
-                    if x.axis != Some(true) { k.value += (m.v(q.y) - m.v(x.origin.y)) / n.1 }
-                }
+                Mode::Move => { k.frame += dx; k.value += dy / n.1 }
                 Mode::Scale => {
-                    let s = 1.0 + (q.x - x.origin.x) / 120.0;
-                    if x.axis != Some(false) {
-                        k.frame = pivot + (k.frame - pivot) * s;
-                        k.l.0 *= s.abs();
-                        k.r.0 *= s.abs();
-                    }
-                    if x.axis != Some(true) {
-                        k.value = vp + (k.value - vp) * s;
-                        k.l.1 *= s;
-                        k.r.1 *= s;
-                    }
+                    if !own { k.frame = pivot + (k.frame - pivot) * kx; k.value = vp + (k.value - vp) * ky }
+                    k.l = (k.l.0 * kx.abs(), k.l.1 * ky);
+                    k.r = (k.r.0 * kx.abs(), k.r.1 * ky);
+                }
+                Mode::Rotate => {
+                    if !own { let p = mid + turned(m.p(n, k.frame, k.value) - mid, angle); (k.frame, k.value) = (m.f(p.x), m.v(p.y) / n.1 + n.0) }
+                    (k.l, k.r) = (turn(k.l), turn(k.r));
                 }
             }
-            if snap { k.frame = k.frame.round() }
+            if x.mode == Mode::Rotate || x.mode == Mode::Scale && own {
+                // Set by hand from now on, or they would be worked out again. Each stays on its side.
+                (k.l.0, k.r.0) = (k.l.0.min(-0.01), k.r.0.max(0.01));
+                for t in [&mut k.lt, &mut k.rt] { *t = match *t { Handle::AutoClamped => Handle::Aligned, Handle::Vector => Handle::Free, t => t } }
+            }
+            if snap && (x.mode == Mode::Move || !own) { k.frame = k.frame.round() }
             k.value = k.value.clamp(ch.min, ch.max);
         }
         ch.refresh();
+        // The handles selected alone, about their key.
+        for (_, id, left) in st.curves.tips.iter().filter(|t| t.0 == *c) {
+            let Some(k) = old.keys.iter().find(|k| k.id == *id) else { continue };
+            let h = if *left { k.l } else { k.r };
+            let to = match x.mode { Mode::Move => (h.0 + dx, h.1 + dy / n.1), Mode::Scale => (h.0 * kx, h.1 * ky), Mode::Rotate => turn(h) };
+            ch.move_handle(*id, *left, to);
+        }
         if let Some(dst) = channel_mut(st, *c) { *dst = ch }
     }
 }
@@ -726,20 +807,45 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
         let [sx, sy] = st.prefs.graph_zoom;
         let k = |speed: f32| (s.y * 0.004 * speed).exp() * z.powf(speed);
         let (kx, ky) = if mods.shift { ((s.x * 0.004 * sx).exp(), 1.0) } else if mods.alt { (1.0, k(sy)) } else { (k(sx), k(sy)) };
+        // The fingers carry what is between them; the wheel and the trackpad zoom about the pointer.
+        let nav = st.view.nav.take();
+        if nav.is_some_and(|n| n.fit) { st.curves.frame(); ui.ctx().request_repaint() }
+        let (kx, ky) = nav.map_or(if st.view.fingers { (1.0, 1.0) } else { (kx, ky) }, |n| if mods.shift { (n.zoom, 1.0) } else if mods.alt { (1.0, n.zoom) } else { (n.zoom, n.zoom) });
+        let (pointer, shift) = nav.map_or((pointer, egui::Vec2::ZERO), |n| (n.middle, n.shift));
         let (f, v) = (m.f(pointer.x), m.v(pointer.y));
+        let pointer = pointer + shift;
         let c = &mut st.curves;
+        // On its way, the view is left alone, or taken from where it is seen.
+        let moves = (kx, ky) != (1.0, 1.0) || shift != egui::Vec2::ZERO;
+        if moves && c.way.take().is_some() { (c.center, c.scale) = (m.c, m.s) }
+        if c.way.is_none() {
         c.scale = ((c.scale.0 * kx).clamp(0.05, 400.0), (c.scale.1 * ky).clamp(1e-4, 1e5));
         c.center = (f - (pointer.x - m.r.center().x) / c.scale.0, v + (pointer.y - m.r.center().y) / c.scale.1);
+        }
     }
-    // modal G / S
-    if st.curves.xform.as_ref().is_some_and(|x| x.modal) {
-        ui.input_mut(|i| {
-            for (k, a) in [(K::X, true), (K::Y, false)] {
-                if i.consume_key(Modifiers::NONE, k) {
-                    if let Some(x) = &mut st.curves.xform { x.axis = if x.axis == Some(a) { None } else { Some(a) } }
-                }
+    // G, R or S: X and Y keep to the frames or the values, a number replaces the pointer.
+    if let Some(mut x) = st.curves.xform.take_if(|x| x.modal) {
+        ui.input_mut(|i| i.events.retain(|e| {
+            let egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers: m, .. } = e else { return true };
+            if m.command || m.ctrl || m.alt { return true }
+            match key {
+                K::X | K::Y => if !repeat && x.mode != Mode::Rotate { let a = *key == K::X; x.axis = if x.axis == Some(a) { None } else { Some(a) } },
+                _ if *repeat && *key != K::Backspace => return true,
+                _ => return !x.typed.press(*key, *physical_key),
             }
-        });
+            false
+        }));
+        let p = ui.painter_at(m.r);
+        if x.mode != Mode::Move && !x.typed.on() { p.extend(egui::Shape::dashed_line(&[self::middle(st, &x, m), pointer], Stroke::new(1.0_f32, theme::soft()), 4.0, 4.0)); }
+        if x.typed.on() || x.axis.is_some() {
+            let name = match x.mode { Mode::Move => "Move", Mode::Rotate => "Rotate", Mode::Scale => "Scale" };
+            let axis = match x.axis { Some(true) => " X", Some(false) => " Y", None => "" };
+            let g = p.layout_no_wrap(format!("{name}{axis}  {}{}", x.typed.shown(), if x.mode == Mode::Rotate { "°" } else { "" }).trim_end().into(), FontId::proportional(13.0), theme::strong());
+            let r = Rect::from_min_size(pointer + vec2(16.0, 14.0), g.size() + vec2(14.0, 8.0));
+            p.rect_filled(r, 7.0, theme::card());
+            p.galley(r.min + vec2(7.0, 4.0), g, theme::strong());
+        }
+        st.curves.xform = Some(x);
         update_xform(st, m, pointer, snap);
         let (ok, cancel) = ui.input(|i| (
             primary || i.key_pressed(K::Enter), i.key_pressed(K::Escape) || i.pointer.button_pressed(PointerButton::Secondary),
@@ -753,9 +859,26 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
     }
     if resp.is_pointer_button_down_on() && primary {
         if ruler.contains(pointer) { st.curves.drag = Some(Drag::Scrub) }
-        else if let Some((c, k, l)) = hit_handle(st, m, pointer) { st.curves.drag = Some(Drag::Handle(c, k, l)) }
+        else if let Some(t) = hit_handle(st, m, pointer) {
+            let (key, was) = ((t.0, t.1), whole(st, t.0, t.1));
+            let e = &mut st.curves;
+            if !mods.shift {
+                if !e.tips.contains(&t) { e.picked.clear(); (e.sel, e.tips) = ([key].into(), [t].into()) }
+            } else if e.tips.remove(&t) {
+                if !e.tips.contains(&(t.0, t.1, !t.2)) { e.sel.remove(&key); }
+            } else if was {
+                // Out of a key selected whole: its other handle stays.
+                e.tips.insert((t.0, t.1, !t.2));
+            } else { e.sel.insert(key); e.tips.insert(t); }
+            e.active = Some(t.0);
+            if e.tips.contains(&t) { begin_xform(st, Mode::Move, pointer, false) }
+        }
         else if let Some(hit) = hit_key(st, m, chans, pointer) {
+            let part = !whole(st, hit.0, hit.1);
+            st.curves.tips.retain(|t| (t.0, t.1) != hit);
             let sel = &mut st.curves.sel;
+            // By a handle only until now: whole.
+            if part { sel.remove(&hit); }
             if mods.shift { if !sel.remove(&hit) { sel.insert(hit); } }
             else if !sel.contains(&hit) { sel.clear(); sel.insert(hit); st.curves.picked.clear() }
             st.curves.active = Some(hit.0);
@@ -775,9 +898,10 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
             }
         } else {
             // Shift adds the curve to the selected ones, or takes it out.
+            let armed = handled(st);
             if !mods.shift { st.curves.sel.clear(); st.curves.picked.clear() }
             if let Some(c) = hit_curve(st, m, chans, pointer) { pick(st, c, mods.shift, false, chans) }
-            st.curves.drag = Some(Drag::Box(pointer));
+            st.curves.drag = Some(Drag::Box(pointer, armed));
         }
     }
     let down = ui.input(|i| i.pointer.any_down());
@@ -797,24 +921,20 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, ruler: 
                 c.center = (f - (at.x - m.r.center().x) / c.scale.0, v + (at.y - m.r.center().y) / c.scale.1);
             }
             Drag::Scrub => { st.stop(); st.frame = m.f(pointer.x).round().max(0.0) as usize }
-            Drag::Handle(c, id, left) => {
-                let n = norm(st, *c);
-                let (f, v) = (m.f(pointer.x), m.v(pointer.y) / n.1 + n.0);
-                if let Some(ch) = channel_mut(st, *c) {
-                    if let Some(k) = ch.keys.iter().find(|k| k.id == *id) {
-                        let off = (f - k.frame, v - k.value);
-                        ch.move_handle(*id, *left, off);
-                    }
-                }
-            }
-            Drag::Box(a) => if !down {
+            Drag::Box(a, armed) => if !down {
                 let r = Rect::from_two_pos(*a, pointer);
                 for c in chans {
                     let n = norm(st, *c);
                     let ids: Vec<u32> = channel(st, *c).filter(|c| !c.locked).map_or(vec![], |ch| {
                         ch.keys.iter().filter(|k| r.contains(m.p(n, k.frame, k.value))).map(|k| k.id).collect()
                     });
-                    st.curves.sel.extend(ids.into_iter().map(|k| (*c, k)));
+                    // The handles in it, where their key is not.
+                    let tips: Vec<(u32, bool)> = channel(st, *c).filter(|c| !c.locked).map_or(vec![], |ch| ch.keys.iter().enumerate().filter(|(_, k)| armed.contains(&(*c, k.id)) && !ids.contains(&k.id) && !whole(st, *c, k.id))
+                        .flat_map(|(i, k)| arms(ch, i, st.curves.sel.contains(&(*c, k.id))).filter(|(h, ..)| r.contains(m.p(n, k.frame + h.0, k.value + h.1))).map(|a| (k.id, a.2)).collect::<Vec<_>>()).collect());
+                    let e = &mut st.curves;
+                    e.tips.retain(|t| t.0 != *c || !ids.contains(&t.1));
+                    e.sel.extend(ids.into_iter().chain(tips.iter().map(|t| t.0)).map(|k| (*c, k)));
+                    e.tips.extend(tips.into_iter().map(|t| (*c, t.0, t.1)));
                 }
                 follow(st);
             },
@@ -848,14 +968,18 @@ fn shortcuts(ui: &mut Ui, st: &mut Studio, pointer: Pos2, chans: &[Chan]) {
     if hit(cmd | shift, K::V) { paste(st, true) }
     if hit(shift, K::D) { duplicate(st); begin_xform(st, Mode::Move, pointer, true) }
     if hit(none, K::G) && !st.curves.sel.is_empty() { begin_xform(st, Mode::Move, pointer, true) }
+    if hit(none, K::R) && !st.curves.sel.is_empty() { begin_xform(st, Mode::Rotate, pointer, true) }
     if hit(none, K::S) && !st.curves.sel.is_empty() { begin_xform(st, Mode::Scale, pointer, true) }
     if hit(none, K::Delete) || hit(none, K::X) { delete(st) }
-    if hit(none, K::Home) { st.curves.home = true }
+    if hit(Modifiers::ALT, K::A) { st.curves.sel.clear() }
+    if hit(none, K::Home) | hit(none, K::Period) { st.curves.home = true }
     if hit(none, K::I) { insert_at_playhead(st) }
     if hit(none, K::A) {
         let all: Vec<_> = chans.iter().filter_map(|c| Some((*c, channel(st, *c).filter(|c| !c.locked)?)))
             .flat_map(|(c, ch)| ch.keys.iter().map(move |k| (c, k.id)).collect::<Vec<_>>()).collect();
-        if st.curves.sel.len() == all.len() { st.curves.sel.clear() } else { st.curves.sel = all.into_iter().collect(); follow(st) }
+        let full = st.curves.tips.is_empty();
+        st.curves.tips.clear();
+        if full && st.curves.sel.len() == all.len() { st.curves.sel.clear() } else { st.curves.sel = all.into_iter().collect(); follow(st) }
     }
     if hit(none, K::T) {
         let cur = first(st).map(|k| k.interp);
@@ -1002,6 +1126,15 @@ fn set_step(st: &mut Studio, v: f32) {
     for c in chosen(st) { if let Some(ch) = channel_mut(st, c).filter(|c| !c.locked) { ch.step = v } }
 }
 
+/// A key with a handle selected alone, scaled by a number, for a picture.
+#[cfg(test)]
+pub fn sample_handles(st: &mut Studio) {
+    let Some(c) = shown(st).into_iter().next() else { return };
+    let k = channel(st, c).unwrap().keys[1].id;
+    (st.curves.active, st.curves.sel, st.curves.tips, st.curves.home) = (Some(c), [(c, k)].into(), [(c, k, false)].into(), true);
+    begin_xform(st, Mode::Scale, pos2(700.0, 700.0), true);
+    st.curves.xform.as_mut().unwrap().typed.press(K::Num2, None);
+}
 #[cfg(test)]
 impl CurveEd { pub fn view(&self) -> ((f32, f32), (f32, f32)) { (self.center, self.scale) } }
 #[cfg(test)]
@@ -1026,6 +1159,98 @@ mod tests {
         assert_eq!((k.frame, k.value), (3.0, 10.0));
         cancel_xform(&mut st);
         assert_eq!(channel(&st, c).unwrap().keys[0].frame, 0.0);
+    }
+    /// G, R and S on a key, on a handle alone, and with a number.
+    #[test]
+    fn handles_are_selected_and_the_influence_scaled() {
+        use crate::typed::Typed;
+        let (mut st, c, m) = setup();
+        let ch = channel_mut(&mut st, c).unwrap();
+        let mid = ch.set_key(5.0, 25.0);
+        ch.move_handle(mid, false, (1.0, 10.0));
+        let was = ch.key_mut(mid).unwrap().clone();
+        st.curves.sel = [(c, mid)].into();
+        let go = |st: &mut Studio, mode, axis, keys: &[K]| {
+            begin_xform(st, mode, pos2(250.0, 150.0), true);
+            let mut t = Typed::default();
+            for k in keys { t.press(*k, None); }
+            let x = st.curves.xform.as_mut().unwrap();
+            (x.axis, x.typed) = (axis, t);
+            update_xform(st, m, pos2(300.0, 100.0), true);
+            let k = channel_mut(st, c).unwrap().key_mut(mid).unwrap().clone();
+            cancel_xform(st);
+            k
+        };
+        // The key alone: it stays, both handles grow along the same slope.
+        let k = go(&mut st, Mode::Scale, None, &[K::Num2]);
+        assert_eq!((k.frame, k.value, k.r, k.l.0), (5.0, 25.0, (2.0, 20.0), was.l.0 * 2.0));
+        // Automatic handles stay as they were scaled.
+        let a = channel(&st, c).unwrap().keys[0].clone();
+        st.curves.sel = [(c, a.id)].into();
+        begin_xform(&mut st, Mode::Scale, pos2(200.0, 100.0), true);
+        update_xform(&mut st, m, pos2(200.0, 0.0), true);
+        let b = channel(&st, c).unwrap().keys[0].clone();
+        assert!((b.r.0 - a.r.0 * 2.0).abs() < 1e-3 && b.rt == Handle::Aligned, "{b:?}");
+        cancel_xform(&mut st);
+        // A handle alone: the other keeps its length and follows the slope.
+        st.curves.sel = [(c, mid)].into();
+        st.curves.tips = [(c, mid, false)].into();
+        let k = go(&mut st, Mode::Scale, None, &[K::Num3]);
+        assert_eq!((k.r, k.l.0, k.frame), ((3.0, 30.0), was.l.0, 5.0));
+        let k = go(&mut st, Mode::Move, Some(false), &[K::Num5]);
+        assert_eq!(k.r, (1.0, 15.0));
+        // Turned as seen: 10 px along, 20 up, by 10 degrees against the clock.
+        let k = go(&mut st, Mode::Rotate, None, &[K::Num1, K::Num0]);
+        let (x, y) = (k.r.0 * 10.0, k.r.1 * 2.0);
+        assert!((x.hypot(y) - 10f32.hypot(20.0)).abs() < 0.01 && (y.atan2(x) - 20f32.atan2(10.0) - 10f32.to_radians()).abs() < 1e-3, "{k:?}");
+        // Two keys: about their middle, or each on its own.
+        st.curves.tips.clear();
+        st.curves.sel = [(c, a.id), (c, mid)].into();
+        assert_eq!(go(&mut st, Mode::Scale, Some(true), &[K::Num3]).frame, 10.0);
+        st.curves.each = true;
+        let k = go(&mut st, Mode::Scale, None, &[K::Num2]);
+        assert_eq!((k.frame, k.r), (5.0, (2.0, 20.0)));
+        assert_eq!(channel_mut(&mut st, c).unwrap().key_mut(mid).unwrap().clone(), was, "cancelled");
+    }
+    /// The graph driven by real events.
+    #[test]
+    fn a_handle_is_picked_by_a_click_and_by_a_box() {
+        let (mut st, c, _) = setup();
+        st.curves.active = Some(c);
+        st.curves.sel.clear();
+        let id = channel(&st, c).unwrap().keys[1].id;
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut t = 0.0;
+        let mut run = |st: &mut Studio, events: Vec<egui::Event>| {
+            t += 0.5;
+            let input = egui::RawInput { time: Some(t), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))), events, ..Default::default() };
+            let _ = ctx.run(input, |ctx| { egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| plot(ui, st)); });
+        };
+        for _ in 0..3 { run(&mut st, vec![]) }
+        let at = |st: &Studio, f: f32, v: f32| Map { r: Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0)), c: st.curves.center, s: st.curves.scale }.p((0.0, 1.0), f, v);
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let k = channel(&st, c).unwrap().keys[1].clone();
+        let tip = at(&st, k.frame + k.l.0, k.value + k.l.1);
+        run(&mut st, vec![egui::Event::PointerMoved(tip)]);
+        run(&mut st, vec![press(tip, true)]);
+        run(&mut st, vec![press(tip, false)]);
+        assert_eq!((st.curves.tips.clone(), st.curves.sel.clone()), ([(c, id, true)].into(), [(c, id)].into()));
+        // S, then 2 and Enter.
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        for e in [K::S, K::Num2, K::Enter] { run(&mut st, vec![key(e)]) }
+        assert!(!st.curves.modal());
+        assert!((channel(&st, c).unwrap().keys[1].l.0 - k.l.0 * 2.0).abs() < 1e-3);
+        // A box round the handle, then one round the key too.
+        let k = channel(&st, c).unwrap().keys[1].clone();
+        let (tip, key) = (at(&st, k.frame + k.l.0, k.value + k.l.1), at(&st, k.frame, k.value));
+        for (a, b, tips) in [(tip + vec2(-12.0, 12.0), tip + vec2(12.0, -12.0), 1), (tip + vec2(-12.0, 12.0), key + vec2(12.0, -12.0), 0)] {
+            run(&mut st, vec![egui::Event::PointerMoved(a)]);
+            run(&mut st, vec![press(a, true)]);
+            run(&mut st, vec![egui::Event::PointerMoved(b)]);
+            run(&mut st, vec![press(b, false)]);
+            assert_eq!((st.curves.tips.len(), st.curves.sel.clone()), (tips, [(c, id)].into()));
+        }
     }
     #[test]
     fn dropping_on_another_key_replaces_it() {

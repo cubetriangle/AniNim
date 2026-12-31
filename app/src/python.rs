@@ -8,7 +8,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// Python takes a moment to start, and may load big libraries.
 const MAX_TIME: Duration = Duration::from_secs(10);
@@ -27,7 +28,7 @@ pub fn find(chosen: Option<&Path>) -> Option<PathBuf> {
     all.sort_by_key(|x| std::cmp::Reverse(x.0));
     beside.into_iter().chain(all.into_iter().filter(|x| x.0 >= (3, 8)).map(|x| x.1))
         // The one of WindowsApps may be a door to the Store rather than Python.
-        .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| d.is_absolute() && !d.to_string_lossy().contains("WindowsApps")).map(|d| d.join(EXE)))
+        .chain(std::env::var_os("PATH").iter().flat_map(|v| std::env::split_paths(v).collect::<Vec<_>>()).filter(|d| d.is_absolute() && !d.to_string_lossy().contains("WindowsApps")).map(|d| d.join(EXE)))
         .find(|p| p.is_file())
 }
 #[cfg(any(windows, test))]

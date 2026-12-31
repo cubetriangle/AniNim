@@ -2,6 +2,7 @@
 //! the settings on the right, in a basic and an advanced view; the destination at the bottom, where
 //! the progress of the export takes its place.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::icon_data as ic;
 use crate::io::{AlphaMode, Chroma, Codec, ExportOptions, Format, Frames, PngLevel, Rate, Speed, Tag};
 use crate::model::Project;
@@ -55,12 +56,12 @@ impl Film {
         if let Some(t) = self.kept.get(&self.frame) { return Some(t.clone()) }
         let now = ctx.input(|i| i.time);
         if busy && now < self.rest { return None }
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         let image = if o.hidden {
             let mut p = self.scene.clone();
             for c in &mut p.columns { c.visible = true }
-            crate::render::render_frame(&p, self.frame, k, !o.keeps_alpha())
-        } else { crate::render::render_frame(&self.scene, self.frame, k, !o.keeps_alpha()) };
+            crate::render::render_out(&p, self.frame, k, o.keeps_alpha())
+        } else { crate::render::render_out(&self.scene, self.frame, k, o.keeps_alpha()) };
         // The export comes first: no more than a fifth of the time goes to showing it.
         self.rest = now + 4.0 * start.elapsed().as_secs_f64();
         if (self.kept.len() + 1) * image.data().len() > KEPT { self.kept.clear() }
@@ -463,7 +464,7 @@ fn settings(ui: &mut Ui, p: &Project, o: &mut ExportOptions, r: Rect) {
     let facts = Rect::from_min_max(pos2(r.min.x, r.max.y - 56.0), r.max);
     let list = Rect::from_min_max(r.min, pos2(r.max.x, facts.min.y - 14.0));
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(list), |ui| {
-        egui::ScrollArea::vertical().id_salt(("export-list", o.advanced)).max_height(list.height()).auto_shrink([false, false]).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt(("export-list", o.advanced)).max_height(list.height()).auto_shrink([false, false]).show_list(ui, |ui| {
             // The bar has its own place at the right.
             ui.set_max_width(list.width() - if o.advanced { 10.0 } else { 0.0 });
             if !o.advanced { ui.spacing_mut().item_spacing.y = GAP; output(ui, p, o); return }
@@ -607,7 +608,7 @@ pub fn window(ctx: &egui::Context, st: &mut Studio) {
                 let edit = egui::TextEdit::singleline(&mut t).frame(false).font(FontId::proportional(13.0)).vertical_align(egui::Align::Center).margin(egui::Margin::symmetric(12.0, 0.0));
                 if ui.put(field, edit).changed() { o.path = t.into() }
                 if button(ui, browse, "Browse…", false, true) {
-                    let mut d = rfd::FileDialog::new().add_filter(o.format.name(), &[o.format.ext()]);
+                    let mut d = crate::web::FileDialog::new().add_filter(o.format.name(), &[o.format.ext()]);
                     if let Some(dir) = o.path.parent().filter(|d| d.is_dir()) { d = d.set_directory(dir) }
                     let name = o.path.file_name().map_or_else(|| format!("{}.{}", p.name, o.format.ext()), |n| n.to_string_lossy().into_owned());
                     if let Some(f) = d.set_file_name(name).save_file() { o.path = f }

@@ -1,5 +1,6 @@
 //! Xsheet (vertical) and Timeline (horizontal): one widget, two orientations.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::loop_tool::{self, Slot, STOP};
 use crate::model::*;
 use crate::node_fx::QUICK;
@@ -101,6 +102,8 @@ pub struct Sheet {
     pan_rows: bool,
     /// Ctrl + middle drag over the frames of a Timeline: they zoom about where it began.
     zooming: Option<Zooming>,
+    /// Where the first frame of the Timeline is on the screen.
+    origin: f32,
     /// Frames reached by scrolling or panning: the sheet keeps growing ahead of the view.
     reach: usize,
     /// The last click was on a layer or group header: Delete removes layers, not frames.
@@ -121,7 +124,7 @@ impl Sheet {
     pub fn held(&mut self, h: Held) { (self.last, self.copied) = (h, true) }
 }
 impl Default for Sheet {
-    fn default() -> Self { Self { sel: None, loop_open: None, loop_group: vec![], cell_w: 16.0, clip: vec![], last: Held::Cells, copied: false, drag: None, keys: BTreeSet::new(), snap: None, menu_frame: 0, ruler_frame: 0, pick_exposure: None, layers: BTreeSet::new(), picked: vec![], rename: None, layer_drop: None, onion_paint: None, onion_open: None, panning: None, pan_rows: false, zooming: None, reach: 0, layer_focus: false, over_layers: false, layer_clip: Default::default(), anchor: None } }
+    fn default() -> Self { Self { sel: None, loop_open: None, loop_group: vec![], cell_w: 16.0, clip: vec![], last: Held::Cells, copied: false, drag: None, keys: BTreeSet::new(), snap: None, menu_frame: 0, ruler_frame: 0, pick_exposure: None, layers: BTreeSet::new(), picked: vec![], rename: None, layer_drop: None, onion_paint: None, onion_open: None, panning: None, pan_rows: false, zooming: None, origin: 0.0, reach: 0, layer_focus: false, over_layers: false, layer_clip: Default::default(), anchor: None } }
 }
 
 const ROW: f32 = 32.0;
@@ -141,7 +144,7 @@ const X_LINES: [f32; 2] = [44.0, 75.0];
 /// Row index of the camera in cell lookups.
 const CAMERA: usize = usize::MAX;
 /// Group rows follow from here, by index.
-const GROUP: usize = 1 << 40;
+const GROUP: usize = 1 << (usize::BITS * 5 / 8);
 /// Nowhere on screen: cells of folded groups.
 const AWAY: Rect = Rect { min: Pos2 { x: -2e5, y: -2e5 }, max: Pos2 { x: -2e5 + 1.0, y: -2e5 + 1.0 } };
 
@@ -238,7 +241,7 @@ pub fn exposure_window(ctx: &egui::Context, st: &mut Studio) {
             if icons::labeled(ui, &ic::CHECKBOX_DEHLT, "None").clicked() { st.prefs.hidden_exposure = EXPOSURE.iter().map(|e| e.name.to_string()).chain([LIGHT_TABLE.to_string()]).collect() }
             if icons::labeled(ui, &ic::LOOP_BACK, "Reset").clicked() { st.prefs.hidden_exposure = EXPOSURE_OFF.iter().map(|s| s.to_string()).collect() }
         });
-        egui::ScrollArea::vertical().max_height(h - 80.0).show(ui, |ui| for (name, icon) in std::iter::once((LIGHT_TABLE, &ic::LIGHT)).chain(EXPOSURE.iter().map(|e| (e.name, e.icon))) {
+        egui::ScrollArea::vertical().max_height(h - 80.0).show_list(ui, |ui| for (name, icon) in std::iter::once((LIGHT_TABLE, &ic::LIGHT)).chain(EXPOSURE.iter().map(|e| (e.name, e.icon))) {
             let mut on = !st.prefs.hidden_exposure.iter().any(|x| x == name);
             ui.horizontal(|ui| {
                 if crate::widgets::check(ui, &mut on, "").changed() { if on { st.prefs.hidden_exposure.retain(|x| x != name) } else { st.prefs.hidden_exposure.push(name.into()) } }
@@ -311,6 +314,8 @@ fn reached(st: &mut Studio, last_seen: f32) {
 /// Cell width within what the zoom buttons allow, whatever a stale or broken state says.
 /// The narrowest a frame gets in the timeline.
 pub const MIN_CELL: f32 = 12.0;
+#[cfg(test)]
+impl Sheet { pub fn origin(&self) -> f32 { self.origin } }
 fn sane_cells(st: &mut Studio) {
     let w = st.sheet.cell_w;
     st.sheet.cell_w = if w.is_finite() { w.clamp(MIN_CELL, 96.0) } else { 16.0 };
@@ -318,7 +323,18 @@ fn sane_cells(st: &mut Studio) {
 }
 /// One step of a Ctrl + middle drag over the Timeline: right and up zoom in. Gives how far the
 /// frames, seen through `view`, must be scrolled for the point where it began to stay in place.
+/// Two fingers on the frames do both: they carry the one between them.
 fn zoom_step(ui: &Ui, st: &mut Studio, view: Rect) -> Option<f32> {
+    if let Some(n) = st.view.nav.filter(|n| !n.fit && ui.rect_contains_pointer(view)) {
+        let frame = (n.middle.x - st.sheet.origin) / st.sheet.cell_w;
+        st.sheet.cell_w *= n.zoom;
+        sane_cells(st);
+        let offset = (LEAD + frame * st.sheet.cell_w - (n.middle.x + n.shift.x - view.min.x)).max(0.0);
+        reached(st, (offset + view.width() - LEAD) / st.sheet.cell_w);
+        // Scrolled by the offset already; the rows still follow.
+        ui.input_mut(|i| i.smooth_scroll_delta.x = 0.0);
+        return Some(offset);
+    }
     let z = st.sheet.zooming.filter(|z| z.of == ui.id())?;
     let (middle, delta) = ui.input(|i| (i.pointer.middle_down(), i.pointer.delta()));
     if !middle { st.sheet.zooming = None; return None }
@@ -355,6 +371,7 @@ pub fn timeline(ui: &mut Ui, st: &mut Studio) {
             let size = vec2(LEAD + frames as f32 * cw, RULER + (rows + (tracks + 1) as f32) * ROW + ui.available_height() * 0.5);
             let (r, resp) = ui.allocate_exact_size(size.max(ui.available_size()), Sense::click_and_drag());
             let x0 = r.min.x + LEAD;
+            st.sheet.origin = x0;
             let strip = |row: f32, size: f32, f: usize| Rect::from_min_size(pos2(x0 + f as f32 * cw, r.min.y + RULER + row * ROW), vec2(cw, ROW * size));
             let cell = |row: usize, f: usize| strip(rows + row as f32, 1.0, f);
             let groups = st.project.groups.clone();
@@ -499,7 +516,7 @@ const OUTER: f32 = 12.0;
 const FILLET: f32 = 9.0;
 /// The part of a square corner outside its rounding, painted over in `bg`. `dir` points into the
 /// shape from the corner.
-fn notch(p: &egui::Painter, c: Pos2, dir: egui::Vec2, r: f32, bg: Color32) { quarter(p, c, dir, r, bg) }
+pub fn notch(p: &egui::Painter, c: Pos2, dir: egui::Vec2, r: f32, bg: Color32) { quarter(p, c, dir, r, bg) }
 /// A fan of triangles from a corner to the quarter circle of radius `r` around `c + dir·r`.
 fn quarter(p: &egui::Painter, c: Pos2, dir: egui::Vec2, r: f32, fill: Color32) {
     let o = c + dir * r;
@@ -676,9 +693,11 @@ fn sound_menu(ui: &mut Ui, st: &mut Studio, i: usize) {
     if icons::labeled(ui, &ic::FRAME_PREV, "Move to first frame").clicked() { s.start = 0; ui.close_menu() }
     if icons::labeled(ui, &ic::FILE_FOLDER, "Relink…").clicked() {
         ui.close_menu();
-        if let Some(f) = rfd::FileDialog::new().add_filter("Sound or video", &["mp3", "wav", "mp4", "mov"]).pick_file() {
+        let id = s.id;
+        crate::web::pick(st, &[("Sound or video", &["mp3", "wav", "mp4", "mov"])], false, move |st, l| {
+            let (Some(f), Some(s)) = (l.into_iter().next(), st.project.sounds.iter_mut().find(|s| s.id == id)) else { return };
             match crate::media::probe(&f) { Ok(i) if i.audio => { s.seconds = i.seconds; s.path = f } Ok(_) => st.status = "That file has no sound".into(), Err(e) => st.status = e }
-        }
+        });
         return;
     }
     if icons::labeled(ui, &ic::TRASH, "Remove sound").clicked() { st.project.sounds.remove(i); ui.close_menu() }
@@ -710,7 +729,7 @@ pub fn clip_menu(ui: &mut Ui, st: &mut Studio, col: usize) {
     if icons::labeled(ui, &ic::FRAME_PREV, "Move to first frame").clicked() { if let Some(c) = st.project.columns[col].clip.as_mut() { c.start = 0 } ui.close_menu() }
     if icons::labeled(ui, &ic::FILE_FOLDER, "Relink…").clicked() {
         ui.close_menu();
-        if let Some(f) = rfd::FileDialog::new().add_filter("Video", &crate::media::VIDEOS).pick_file() {
+        if let Some(f) = crate::web::FileDialog::new().add_filter("Video", &crate::media::VIDEOS).pick_file() {
             match crate::media::probe(&f) {
                 Ok(i) if i.w > 0 => if let Some(c) = st.project.columns[col].clip.as_mut() { *c = crate::media::Clip { path: f, start: c.start, seconds: i.seconds, w: i.w, h: i.h } },
                 Ok(_) => st.status = "That file has no picture".into(), Err(e) => st.status = e,
@@ -1280,9 +1299,22 @@ pub fn xsheet(ui: &mut Ui, st: &mut Studio) {
     let frames = span(st);
     let rail = lanes(ui.ctx(), &st.project, false);
     let cols = rail.last().map_or(0.0, |l| l.at + l.size);
-    let ch = (st.sheet.cell_w * 1.6).clamp(22.0, 48.0);
+    let high = |w: f32| (w * 1.6).clamp(22.0, 48.0);
+    let mut ch = high(st.sheet.cell_w);
     let mut seen = Rect::NOTHING;
-    egui::ScrollArea::both().id_salt("xs").auto_shrink(false).show(ui, |ui| {
+    let mut area = egui::ScrollArea::both().id_salt("xs").auto_shrink(false);
+    // A pinch: taller or shorter frames, the one between the fingers staying there.
+    let (view, last) = (ui.available_rect_before_wrap(), ui.id().with("xs-offset"));
+    if let Some(n) = st.view.nav.filter(|n| !n.fit && n.zoom != 1.0 && ui.rect_contains_pointer(view)) {
+        let top = X_HEAD + X_LEAD - (n.middle.y - view.min.y);
+        let f = (ui.data(|d| d.get_temp::<f32>(last)).unwrap_or(0.0) - top) / ch;
+        st.sheet.cell_w = (ch * n.zoom).clamp(22.0, 48.0) / 1.6;
+        sane_cells(st);
+        ch = high(st.sheet.cell_w);
+        area = area.vertical_scroll_offset((top + f * ch - n.shift.y).max(0.0));
+        ui.input_mut(|i| i.smooth_scroll_delta.y = 0.0);
+    }
+    let out = area.show(ui, |ui| {
         seen = ui.clip_rect();
         let size = vec2(X_NUM + cols * X_COL + ui.available_width() * 0.5, X_HEAD + X_LEAD + frames as f32 * ch);
         let (r, resp) = ui.allocate_exact_size(size.max(ui.available_size()), Sense::click_and_drag());
@@ -1382,6 +1414,7 @@ pub fn xsheet(ui: &mut Ui, st: &mut Studio) {
             layer_input(&mut hu, st, &bg, hr, obj, name, false);
         }
     });
+    ui.data_mut(|d| d.insert_temp(last, out.state.offset.y));
     round_corners(ui, seen);
     drop_layers(st);
 }

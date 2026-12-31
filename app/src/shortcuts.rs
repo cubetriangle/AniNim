@@ -363,7 +363,7 @@ pub fn perform(a: Action, st: &mut Studio, ws: &mut Workspace) {
         A::SaveAs => { st.save(true); }
         A::Export => st.ask_export(),
         A::Preferences => st.show_prefs = !st.show_prefs,
-        A::Fit => { st.view.fit = true; st.view.rot = 0.0 }
+        A::Fit => st.view.whole(),
         A::ResetRotation => st.view.upright(),
         // Only the inside of the frame, or what is around it too: the button of the viewport that has the same icon.
         A::CameraView => st.view.outside = !st.view.outside,

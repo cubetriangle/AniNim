@@ -37,7 +37,7 @@ enum Drag {
 /// Nodes gliding to new places: when all are arranged, or when a group folds or unfolds.
 struct Glide {
     /// From 0 to 1.
-    t: f32,
+    t: f32, time: f32,
     /// Where the nodes, and the view, come from.
     from: HashMap<u32, [f32; 2]>,
     view: (Vec2, f32),
@@ -114,14 +114,25 @@ fn glide(st: &mut Studio, folded: Option<u32>, change: impl FnOnce(&mut Studio))
         let inside = g.inside(id).into_iter().filter_map(|i| Some((i, *unfolded.get(&i)?))).collect();
         Some(Folding { id, open, was: (k.unwrap_or(before.1 as u8 as f32), r, o), to: look(g, &g.shown(), id)?, inside })
     });
-    st.nodes.glide = Some(Glide { t: 0.0, from, view, fold });
+    st.nodes.glide = Some(Glide { t: 0.0, time: GLIDE, from, view, fold });
+}
+/// Frame every node, the view gliding there.
+fn frame_all(st: &mut Studio) {
+    glide(st, None, |_| {});
+    if let Some(a) = &mut st.nodes.glide { a.time = 0.24 }
+    st.nodes.home = true;
 }
 /// The middle of a square of the grid is this far from the next.
 const GRID: f32 = 28.0;
 
 pub struct NodeEd {
-    pan: Vec2,
-    zoom: f32,
+    /// A finger or a pen on the screen, not the mouse.
+    touch: bool,
+    /// Where the middle of the graph is on the screen, for tests.
+    #[cfg(test)]
+    middle: Pos2,
+    pub pan: Vec2,
+    pub zoom: f32,
     pub sel: Vec<u32>,
     drag: Option<Drag>,
     /// Add-node menu: screen position and search text.
@@ -148,7 +159,9 @@ pub struct NodeEd {
 impl Default for NodeEd {
     fn default() -> Self {
         Self {
-            pan: Vec2::ZERO, zoom: 1.0, sel: vec![], drag: None, menu: None, search: String::new(), focus: false, home: true,
+            #[cfg(test)]
+            middle: Pos2::ZERO,
+            touch: false, pan: Vec2::ZERO, zoom: 1.0, sel: vec![], drag: None, menu: None, search: String::new(), focus: false, home: true,
             thumbs: HashMap::new(), thumb_key: (None, 0), thumb_gen: 0, at: None, splice: None, customize: false, seen: None, ask: false, glide: None, close: (1.0, pos2(0.5, 0.5)),
         }
     }
@@ -274,7 +287,7 @@ impl NodeTool {
     }
     fn run(self, st: &mut Studio, at: Pos2) {
         match self {
-            NodeTool::Add => open_menu(st, at), NodeTool::Preview => preview(st), NodeTool::Delete => delete(st), NodeTool::Frame => st.nodes.home = true,
+            NodeTool::Add => open_menu(st, at), NodeTool::Preview => preview(st), NodeTool::Delete => delete(st), NodeTool::Frame => frame_all(st),
             NodeTool::Duplicate => duplicate(st), NodeTool::Mute => mute(st),
             NodeTool::Disconnect => disconnect(st),
             NodeTool::SelectAll => select_all(st),
@@ -386,19 +399,22 @@ pub fn ui(ui: &mut Ui, st: &mut Studio) {
     if st.nodes.home { home(st, open); st.nodes.home = false }
     if let Some(a) = &mut st.nodes.glide {
         // A slow frame does not skip the way.
-        a.t += ui.input(|i| i.stable_dt).min(0.05) / GLIDE;
+        a.t += ui.input(|i| i.stable_dt).min(0.05) / a.time;
         // Undone meanwhile, or done.
         let lost = a.fold.as_ref().is_some_and(|f| st.project.graph.node(f.id).is_none_or(|n| n.open != f.open));
         if a.t >= 1.0 || lost { st.nodes.glide = None } else { ui.ctx().request_repaint() }
     }
     let (pan, z) = st.nodes.seen_view();
     let m = Map { c: open.center(), pan, z };
+    #[cfg(test)]
+    { st.nodes.middle = m.c; }
     let p = ui.painter_at(rect);
     p.rect_filled(rect, if i == [0.0; 4] { 12.0 } else { 0.0 }, theme::canvas());
     grid(&p, rect, m);
     thumbnails(ui.ctx(), st);
     let pointer = ui.input(|i| i.pointer.latest_pos()).unwrap_or(rect.center());
     let q = m.g(pointer);
+    st.nodes.touch = ui.input(|i| i.any_touches());
     let way = pose(st);
     let shown = way.shown(&st.project.graph);
     for f in &shown.frames {
@@ -768,7 +784,30 @@ fn scale_style(ui: &mut Ui, z: f32) {
 
 enum Hit { Out(u32, usize), In(u32, usize), Node(u32), /** The arrow of a group. */ Fold(u32), /** A corner of an unfolded group: its left, its top. */ Corner(u32, bool, bool), /** A row of a merge. */ Slot(u32, usize), Nothing }
 fn corner(r: Rect, left: bool, top: bool) -> Pos2 { pos2(if left { r.min.x } else { r.max.x }, if top { r.min.y } else { r.max.y }) }
-fn hit(st: &Studio, q: Pos2, z: f32) -> Hit {
+/// On the screen: the output of a node, and the free dot of a merge.
+#[cfg(test)]
+pub fn ends_for_test(st: &Studio, from: u32, merge: u32) -> (Pos2, Pos2) {
+    let (g, m) = (&st.project.graph, Map { c: st.nodes.middle, pan: st.nodes.pan, z: st.nodes.zoom });
+    (m.s(out_pos(g.node(from).unwrap(), 0)), m.s(in_pos(g, g.node(merge).unwrap(), g.slots(merge))))
+}
+/// The socket nearest to a finger, an output or an input only if `out` says so.
+fn socket_near(st: &Studio, q: Pos2, z: f32, out: Option<bool>) -> Option<Hit> {
+    let g = &st.project.graph;
+    let shown = g.shown();
+    let mut near = ((22.0 / z).min(40.0), None);
+    let mut see = |at: Pos2, is_out: bool, h: Hit| { let d = at.distance(q); if d < near.0 && out.is_none_or(|o| o == is_out) { near = (d, Some(h)) } };
+    for (p, at) in &shown.ports { see(*at, p.out, if p.out { Hit::Out(p.node, p.socket) } else { Hit::In(p.node, p.socket) }) }
+    for n in g.nodes.iter().filter(|n| !shown.hidden.contains(&n.id) && shown.frame(n.id).is_none()) {
+        for i in 0..n.kind.spec().outputs.len() { see(out_pos(n, i), true, Hit::Out(n.id, i)) }
+        for i in 0..inputs(g, n) + n.params.len() { see(in_pos(g, n, i), false, Hit::In(n.id, i)) }
+    }
+    for f in &shown.frames { see(f.exit, true, Hit::Out(f.group, 0)) }
+    near.1
+}
+fn hit(st: &Studio, q: Pos2, z: f32) -> Hit { hit_for(st, q, z, None) }
+/// What is at a point. A finger, which hides what it aims at, gets the nearest socket around.
+fn hit_for(st: &Studio, q: Pos2, z: f32, out: Option<bool>) -> Hit {
+    if st.nodes.touch { if let Some(h) = socket_near(st, q, z, out) { return h } }
     let tol = 9.0 / z.min(1.0);
     let g = &st.project.graph;
     let shown = g.shown();
@@ -799,9 +838,17 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, pointer
     if over && st.nodes.drag.is_none() { if let Hit::Corner(_, l, t) = hit(st, q, m.z) { ui.ctx().set_cursor_icon(size_cursor(l, t)) } }
     if over {
         let (s, z) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-        let k = (s * 0.003 * st.prefs.zoom_speed).exp() * z.powf(st.prefs.zoom_speed);
+        // The fingers carry what is between them; the wheel and the trackpad zoom about the pointer.
+        let (k, q, shift) = match st.view.nav.take() {
+            Some(n) if n.fit => { frame_all(st); ui.ctx().request_repaint(); (1.0, q, Vec2::ZERO) }
+            // Taken again by the fingers on its way: from where it is seen.
+            Some(n) if st.nodes.glide.as_ref().is_some_and(|a| a.fold.is_none()) => { (st.nodes.pan, st.nodes.zoom) = st.nodes.seen_view(); st.nodes.glide = None; (n.zoom, m.g(n.middle), n.shift) }
+            Some(n) => (n.zoom, m.g(n.middle), n.shift),
+            None if st.view.fingers => (1.0, q, Vec2::ZERO),
+            None => ((s * 0.003 * st.prefs.zoom_speed).exp() * z.powf(st.prefs.zoom_speed), q, Vec2::ZERO),
+        };
         let nz = (st.nodes.zoom * k).clamp(0.15, 2.5);
-        st.nodes.pan -= q.to_vec2() * (nz - st.nodes.zoom);
+        st.nodes.pan += shift - q.to_vec2() * (nz - st.nodes.zoom);
         st.nodes.zoom = nz;
     }
     let (mods, delta, down, middle, primary) = ui.input(|i| (
@@ -882,7 +929,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, pointer
                 // Held Shift drops the node into the link under it.
                 else if mods.shift { if let (Some(l), [id]) = (snap_link(st), &st.nodes.sel[..]) { let id = *id; st.project.graph.splice(id, l); } }
             }
-            (Drag::Link { from, out }, false) => match hit(st, q, m.z) {
+            (Drag::Link { from, out }, false) => match hit_for(st, q, m.z, Some(false)) {
                 Hit::In(to, i) | Hit::Slot(to, i) => if !link(st, *from, *out, to, i) { st.status = "These sockets cannot be connected".into() },
                 // Dropped on a node body: use its first compatible free input.
                 Hit::Node(to) if to != *from => {
@@ -893,7 +940,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, pointer
                 }
                 _ => {}
             },
-            (Drag::Back { to, input }, false) => if let Hit::Out(from, out) = hit(st, q, m.z) {
+            (Drag::Back { to, input }, false) => if let Hit::Out(from, out) = hit_for(st, q, m.z, Some(true)) {
                 if !link(st, from, out, *to, *input) { st.status = "These sockets cannot be connected".into() }
             },
             (Drag::Box(a), false) => {
@@ -918,7 +965,7 @@ fn interact(ui: &mut Ui, st: &mut Studio, resp: &egui::Response, m: Map, pointer
         if hit(Modifiers::NONE, Key::M) { mute(st) }
         if hit(Modifiers::NONE, Key::P) { preview(st) }
         if hit(Modifiers::NONE, Key::X) || hit(Modifiers::NONE, Key::Delete) { delete(st) }
-        if hit(Modifiers::NONE, Key::Home) { st.nodes.home = true }
+        if hit(Modifiers::NONE, Key::Home) { frame_all(st) }
         if hit(Modifiers::SHIFT, Key::D) { duplicate(st) }
     }
 }
@@ -979,14 +1026,14 @@ fn node_menu(ui: &mut Ui, st: &mut Studio, pointer: Pos2) {
             if let [id] = sel[..] { if let Some(l) = st.project.graph.links.iter().copied().find(|l| l.from == id) { open_menu(st, pointer); st.nodes.splice = Some(l) } else { open_menu(st, pointer) } }
         }
         if kinds.iter().any(|k| matches!(k, Kind::Layer | Kind::Group)) && item(ui, &ic::RENDERLAYERS, "Select in the timeline", "") { if let [id] = sel[..] { select_owner(st, id) } }
-        if item(ui, &ic::ZOOM_SELECTED, "Frame selected", "") { st.nodes.home = true }
+        if item(ui, &ic::ZOOM_SELECTED, "Frame selected", "") { frame_all(st) }
         if item(ui, &ic::TRASH, "Delete", "X") { delete(st) }
         ui.separator();
     }
     if item(ui, &ic::ADD, "Add node…", "Shift A") { open_menu(st, pointer) }
     if item(ui, &ic::SELECT_EXTEND, "Select all", "A") { select_all(st) }
     if item(ui, &ic::NODETREE, "Arrange the nodes", "") { arrange(st) }
-    if item(ui, &ic::ZOOM_ALL, "Frame all", "Home") { st.nodes.home = true }
+    if item(ui, &ic::ZOOM_ALL, "Frame all", "Home") { frame_all(st) }
 }
 #[cfg(test)]
 pub fn duplicate_selected(st: &mut Studio) { duplicate(st) }

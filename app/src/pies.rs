@@ -1,6 +1,7 @@
 //! Pies, given by addons or made by the user: commands around the pointer while a key is held. Which commands and
 //! which key are the user's to change, in the Pies window, and so is the look of each one.
 use crate::app::Studio;
+use crate::widgets::List;
 use crate::areas::Workspace;
 use crate::icon_data as ic;
 use crate::icons::{self, Icon};
@@ -409,7 +410,7 @@ fn side(ui: &mut Ui, st: &mut Studio, pies: &[Pie], e: &mut Edit) -> bool {
     let mut new = false;
     let gone: Vec<Pie> = given(st).filter(|p| st.prefs.gone_pies.contains(&p.id)).cloned().collect();
     ui.spacing_mut().item_spacing.y = 2.0;
-    egui::ScrollArea::vertical().id_salt("pie list").max_height(TALL).auto_shrink(false).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("pie list").max_height(TALL).auto_shrink(false).show_list(ui, |ui| {
         for p in pies {
             let k = key(st, p).map_or(String::new(), |b| b.label());
             let on = p.id == e.id;
@@ -501,6 +502,7 @@ fn preview(ui: &Ui, st: &Studio, s: &Style, v: &[String], r: Rect, slot: usize) 
 /// can be dropped on one.
 fn slots(ui: &mut Ui, st: &Studio, s: &Style, v: &mut Vec<String>, e: &mut Edit, r: Rect) {
     let resp = ui.interact(r, ui.id().with("pie places"), Sense::click_and_drag());
+    crate::widgets::holds(ui, r);
     let p = ui.painter_at(r);
     let defs = shortcuts::all();
     let full: Vec<Look> = v.iter().map(|x| look(st, &defs, x)).collect();
@@ -575,7 +577,7 @@ fn choices(ui: &mut Ui, st: &Studio, v: &mut [String], e: &mut Edit) {
     let mut pick = None;
     egui::Frame::none().fill(theme::sunk()).rounding(10.0).inner_margin(6.0).show(ui, |ui| {
         let h = ui.available_height().max(120.0);
-        egui::ScrollArea::vertical().id_salt(("pie commands", e.group)).max_height(h).min_scrolled_height(h).auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt(("pie commands", e.group)).max_height(h).min_scrolled_height(h).auto_shrink(false).show_list(ui, |ui| {
             ui.set_max_width(ui.available_width() - 8.0);
             ui.spacing_mut().item_spacing.y = 1.0;
             let mut none = true;

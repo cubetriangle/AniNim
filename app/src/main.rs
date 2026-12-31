@@ -61,9 +61,25 @@ mod through;
 mod timeline;
 mod toonz;
 mod tools;
+mod text_tool;
 mod typed;
 mod vector_tools;
 mod widgets;
+mod web;
+mod touch;
+mod trackpad;
+#[cfg(windows)]
+mod win_pad;
+#[cfg(target_os = "linux")]
+mod linux_pad;
+#[cfg(target_os = "linux")]
+mod linux_pen;
+#[cfg(all(target_os = "linux", test))]
+mod linux_desk;
+#[cfg(target_os = "macos")]
+mod mac_window;
+#[cfg(any(target_os = "macos", test))]
+mod mac_touch;
 
 use eframe::{egui_wgpu::WgpuConfiguration, wgpu, Renderer};
 
@@ -74,11 +90,13 @@ fn backends() -> wgpu::Backends {
     wgpu::util::backend_bits_from_env().unwrap_or(if cfg!(target_os = "macos") { wgpu::Backends::METAL } else { wgpu::Backends::VULKAN })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn has_adapter() -> bool {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: backends(), ..Default::default() });
     !instance.enumerate_adapters(backends()).is_empty()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A panic is written to `crash.log` in the settings folder with its backtrace: started without a
 /// console, the app would otherwise close and leave nothing behind.
 fn crash_log() {
@@ -101,6 +119,7 @@ fn crash_log() {
     }));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     prefs::respell_data_dir();
     crash_log();
@@ -116,6 +135,8 @@ fn main() -> eframe::Result {
     // while the graphics card starts, and at the size given here instead of the whole screen.
     #[cfg(not(windows))]
     let viewport = viewport.with_inner_size(place::RESTORED).with_maximized(true);
+    #[cfg(target_os = "macos")]
+    let viewport = mac_window::viewport(viewport);
     let options = eframe::NativeOptions {
         renderer: if glow { Renderer::Glow } else { Renderer::Wgpu },
         wgpu_options: WgpuConfiguration {
@@ -133,7 +154,24 @@ fn main() -> eframe::Result {
         // to ⌘Q instead.
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|b| { use winit::platform::macos::EventLoopBuilderExtMacOS; b.with_default_menu(false); })),
+        // The logo, until the interface is drawn.
+        #[cfg(target_os = "macos")]
+        window_builder: Some(Box::new(loading::hook)),
         ..Default::default()
     };
     eframe::run_native("AniNim", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use wasm_bindgen::JsCast;
+    std::panic::set_hook(Box::new(|i| web_sys::console::error_1(&i.to_string().into())));
+    wasm_bindgen_futures::spawn_local(async {
+        let canvas = web_sys::window().unwrap().document().unwrap().get_element_by_id("aninim").unwrap().dyn_into().unwrap();
+        let options = eframe::WebOptions {
+            wgpu_options: WgpuConfiguration { supported_backends: wgpu::Backends::GL, ..Default::default() },
+            ..Default::default()
+        };
+        if let Err(e) = eframe::WebRunner::new().start(canvas, options, Box::new(|cc| Ok(Box::new(app::App::new(cc))))).await { web_sys::console::error_1(&e) }
+    });
 }

@@ -9,7 +9,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 use tiny_skia::Pixmap;
 
 type Res<T> = Result<T, String>;
@@ -80,6 +81,15 @@ fn run(c: &mut Command) -> Res<Vec<u8>> {
 
 pub struct Info { pub w: u32, pub h: u32, pub seconds: f64, pub audio: bool }
 pub fn probe(path: &Path) -> Res<Info> {
+    #[cfg(target_arch = "wasm32")]
+    if kind_of(path) == Kind::Video { return Err("videos cannot be read in a browser yet, only in the app on a computer".into()) }
+    #[cfg(target_arch = "wasm32")]
+    return Ok(Info { w: 0, h: 0, seconds: pcm_now(path).ok_or("the browser cannot read this sound")?.data.len() as f64 / 2.0 / RATE as f64, audio: true });
+    #[cfg(not(target_arch = "wasm32"))]
+    probe_file(path)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn probe_file(path: &Path) -> Res<Info> {
     let out = run(tool("ffprobe").args(["-v", "error", "-show_streams", "-show_format", "-of", "json"]).arg(path))?;
     let v: serde_json::Value = serde_json::from_slice(&out).map_err(err)?;
     let num = |x: &serde_json::Value| x.as_f64().or_else(|| x.as_str().and_then(|s| s.parse().ok()));
@@ -109,7 +119,8 @@ pub fn image(path: &Path) -> Res<Pixmap> {
         premultiply(&mut px);
         Pixmap::from_vec(px, size).ok_or("image size".into())
     };
-    if kind_of(path) == Kind::Image && ext(path) == "png" { return png(&std::fs::read(path).map_err(err)?) }
+    // In a browser the page has made a PNG of whatever it was.
+    if kind_of(path) == Kind::Image && (ext(path) == "png" || cfg!(target_arch = "wasm32")) { return png(&crate::web::read(path)?) }
     png(&run(tool("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-frames:v", "1", "-f", "image2pipe", "-pix_fmt", "rgba", "-c:v", "png", "-"]))?)
 }
 
@@ -223,7 +234,7 @@ fn ask(ctx: &egui::Context, key: &VideoKey, k: usize) {
     let slot = SLOT.get_or_init(|| {
         let s: Arc<Slot> = Default::default();
         let t = s.clone();
-        std::thread::spawn(move || loop {
+        crate::web::spawn(move || loop {
             let (key, k, ctx) = {
                 let mut g = lock(&t.0);
                 loop { match g.take() { Some(r) => break r, None => g = t.1.wait(g).unwrap_or_else(|e| e.into_inner()) } }
@@ -255,7 +266,7 @@ pub fn apply(p: &Project, col: usize, from: usize, to: usize, every: usize, ctx:
     let list: Vec<usize> = (from..=to).step_by(every).collect();
     let job = ApplyJob { obj: c.obj, done: Default::default(), total: list.len(), cancel: Default::default(), result: Default::default() };
     let (done, cancel, result) = (job.done.clone(), job.cancel.clone(), job.result.clone());
-    std::thread::spawn(move || {
+    crate::web::spawn(move || {
         let r = bake(&clip, &p, &list, &done, &cancel);
         *lock(&result) = Some(r);
         ctx.request_repaint();
@@ -304,11 +315,21 @@ pub struct Pcm { pub data: Vec<i16>, pub peaks: Vec<u8> }
 #[derive(Clone)]
 enum State { Loading, Ready(Arc<Pcm>), Failed }
 
+/// A sound the page has decoded.
+#[cfg(target_arch = "wasm32")]
+pub fn decoded(path: &Path, data: Vec<i16>) {
+    let s = if data.is_empty() { State::Failed } else { State::Ready(Arc::new(Pcm::new(data))) };
+    lock(sounds()).insert(path.into(), s);
+}
+impl Pcm {
+    fn new(data: Vec<i16>) -> Pcm {
+        let peaks = data.chunks(RATE / 50).map(|c| (c.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0) >> 7) as u8).collect();
+        Pcm { data, peaks }
+    }
+}
 fn load_pcm(path: &Path) -> Res<Pcm> {
     let raw = run(tool("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-vn", "-f", "s16le", "-ac", "2", "-ar", &RATE.to_string(), "-"]))?;
-    let data: Vec<i16> = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-    let peaks = data.chunks(RATE / 50).map(|c| (c.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0) >> 7) as u8).collect();
-    Ok(Pcm { data, peaks })
+    Ok(Pcm::new(raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()))
 }
 fn sounds() -> &'static Mutex<HashMap<PathBuf, State>> { static S: OnceLock<Mutex<HashMap<PathBuf, State>>> = OnceLock::new(); S.get_or_init(Default::default) }
 /// Samples of a file, read in the background the first time they are asked for.
@@ -319,9 +340,11 @@ pub fn pcm(path: &Path, ctx: &egui::Context) -> Option<Arc<Pcm>> {
         Some(_) => return None,
         None => {}
     }
+    // The page gives them, when it has them.
+    if cfg!(target_arch = "wasm32") { return None }
     m.insert(path.into(), State::Loading);
     let (path, ctx) = (path.to_path_buf(), ctx.clone());
-    std::thread::spawn(move || {
+    crate::web::spawn(move || {
         let s = load_pcm(&path).map_or(State::Failed, |p| State::Ready(Arc::new(p)));
         lock(sounds()).insert(path, s);
         ctx.request_repaint();
@@ -330,6 +353,7 @@ pub fn pcm(path: &Path, ctx: &egui::Context) -> Option<Arc<Pcm>> {
 }
 pub fn pcm_now(path: &Path) -> Option<Arc<Pcm>> {
     if let Some(State::Ready(p)) = lock(sounds()).get(path) { return Some(p.clone()) }
+    if cfg!(target_arch = "wasm32") { return None }
     let p = Arc::new(load_pcm(path).ok()?);
     lock(sounds()).insert(path.into(), State::Ready(p.clone()));
     Some(p)
@@ -373,11 +397,12 @@ fn one_frame(p: &Project, frame: usize, get: impl Fn(&Path) -> Option<Arc<Pcm>>)
 }
 /// Plays short sounds one after the other, away from the interface: opening the sound device takes
 /// a moment. When they come faster than they play, only the latest is kept.
+#[cfg(not(target_arch = "wasm32"))]
 fn bit_player() -> Sender<Vec<i16>> {
     /// The device can be late: a sound is let go only this long after its end.
     const TAIL: Duration = Duration::from_millis(300);
     let (tx, rx) = channel::<Vec<i16>>();
-    std::thread::spawn(move || {
+    crate::web::spawn(move || {
         let mut out: Vec<(Output, Instant)> = vec![];
         loop {
             let next = if out.is_empty() { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { rx.recv_timeout(TAIL) };
@@ -404,7 +429,10 @@ pub struct Playback {
     /// Frame shown at the last update, and whether the document was playing.
     at: Option<(usize, bool)>,
     /// Where the sound of single frames is sent to be played.
+    #[cfg(not(target_arch = "wasm32"))]
     bits: Option<Sender<Vec<i16>>>,
+    #[cfg(target_arch = "wasm32")]
+    bit: Option<Output>,
 }
 impl Playback {
     /// Called every frame, once the interface has moved the playhead: plays the sound of the frame
@@ -413,6 +441,9 @@ impl Playback {
         let before = self.at.replace((frame, playing));
         if !on || playing || before.is_none_or(|(f, played)| played || f == frame) { return }
         let Some(b) = one_frame(p, frame, |f| pcm(f, ctx)) else { return };
+        #[cfg(target_arch = "wasm32")]
+        { self.bit = Output::play(b); }
+        #[cfg(not(target_arch = "wasm32"))]
         let _ = self.bits.get_or_insert_with(bit_player).send(b);
     }
     /// Called every frame: starts, stops and catches up after a jump or a loop.
@@ -549,6 +580,13 @@ mod device {
         fn drop(&mut self) { unsafe { AudioQueueDispose(self.q, 1); } }
     }
 }
+#[cfg(target_arch = "wasm32")]
+mod device {
+    /// A sound the page plays. Dropping it stops the sound.
+    pub struct Output(u32);
+    impl Output { pub fn play(data: Vec<i16>) -> Option<Self> { (!data.is_empty()).then(|| Output(crate::web::play(&data))) } }
+    impl Drop for Output { fn drop(&mut self) { crate::web::stop(self.0) } }
+}
 use device::Output;
 
 /// Files referred to by a scene that moved are looked for next to it. Returns what is still missing.
@@ -556,7 +594,8 @@ pub fn relocate(p: &mut Project, scene: &Path) -> BTreeSet<PathBuf> {
     let mut lost = BTreeSet::new();
     let dir = scene.parent().unwrap_or(scene).to_path_buf();
     for path in p.columns.iter_mut().filter_map(|c| c.clip.as_mut().map(|c| &mut c.path)).chain(p.sounds.iter_mut().map(|s| &mut s.path)) {
-        if path.exists() { continue }
+        if crate::web::exists(path) { continue }
+        if let Some(f) = crate::io::unpacked(path).filter(|f| crate::web::exists(f)) { *path = f; continue }
         match path.file_name().map(|n| dir.join(n)).filter(|f| f.exists()) { Some(f) => *path = f, None => { lost.insert(path.clone()); } }
     }
     lost

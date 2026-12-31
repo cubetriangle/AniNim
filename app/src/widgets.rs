@@ -445,6 +445,38 @@ pub fn by_top(ctx: &egui::Context, id: egui::Id, head: Option<f32>) {
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
 }
 
+/// Where a finger scrolls: the lists on screen, and what in them is dragged in both directions.
+#[derive(Clone, Default)]
+struct Lists { pass: u64, all: Vec<(egui::LayerId, Rect, bool)>, held: Vec<Rect> }
+fn lists<R>(ctx: &egui::Context, f: impl FnOnce(&mut Lists) -> R) -> R {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let l = d.get_temp_mut_or_default::<Lists>(egui::Id::new("finger lists"));
+        if l.pass != pass { *l = Lists { pass, ..Default::default() } }
+        f(l)
+    })
+}
+/// A finger here moves the thing itself, up and down too: never the list around it.
+pub fn holds(ui: &Ui, r: Rect) { lists(ui.ctx(), |l| l.held.push(r)) }
+/// Whether a finger landing there scrolls: `Some(true)` sideways.
+pub fn list_at(ctx: &egui::Context, q: egui::Pos2) -> Option<bool> {
+    let layer = ctx.layer_id_at(q)?;
+    let l: Lists = ctx.data(|d| d.get_temp(egui::Id::new("finger lists")))?;
+    // Of the frame before.
+    if l.pass + 2 < ctx.cumulative_pass_nr() || l.held.iter().any(|r| r.contains(q)) { return None }
+    l.all.iter().rev().find(|(id, r, _)| *id == layer && r.contains(q)).map(|x| x.2)
+}
+/// A scroll area a finger scrolls from anywhere in it.
+pub trait List { fn show_list<R>(self, ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R>; }
+impl List for egui::ScrollArea {
+    fn show_list<R>(self, ui: &mut Ui, f: impl FnOnce(&mut Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+        let o = self.show(ui, f);
+        let more = o.content_size - o.inner_rect.size();
+        if more.max_elem() > 1.0 { let (at, r) = (ui.layer_id(), o.inner_rect.intersect(ui.clip_rect())); lists(ui.ctx(), |l| l.all.push((at, r, more.x > more.y))) }
+        o
+    }
+}
+
 /// Inside a scroll area: the middle button pressed over it and dragged scrolls it up and down,
 /// at the timeline's pan speed. True while it does.
 pub fn middle_pan(ui: &mut Ui, id: &str, speed: f32) -> bool {

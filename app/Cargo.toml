@@ -1,10 +1,10 @@
 [package]
 name = "aninim"
 # One more for every change delivered: the splash screen shows it.
-version = "0.2.64"
+version = "0.2.68"
+license = "GPL-3.0-or-later"
 edition = "2021"
 description = "AniNim: 2D animation"
-license = "GPL-3.0-or-later"
 build = "build.rs"
 
 # The executable is AniNim.exe.
@@ -18,6 +18,8 @@ tiny-skia = "0.11"
 resvg = { version = "0.44", default-features = false }
 
 [dependencies]
+# The clock, also in a browser.
+web-time = "1"
 # wgpu is the renderer; glow is only used when no wgpu adapter can be created.
 eframe = { version = "0.29", default-features = false, features = ["wgpu", "glow", "default_fonts"] }
 tiny-skia = "0.11"
@@ -25,6 +27,8 @@ tiny-skia = "0.11"
 naga = { version = "22.1", features = ["wgsl-in"] }
 resvg = { version = "0.44", default-features = false }
 ttf-parser = "0.25"
+# The fonts installed, for the Text tool.
+fontdb = "0.23"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 plist = "1"
@@ -35,19 +39,43 @@ serde_json = "1"
 base64 = "0.22"
 flate2 = "1"
 
+# The trial version for a browser (src/web.rs).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "console"] }
+wgpu = { version = "22.1", default-features = false, features = ["webgl", "fragile-send-sync-non-atomic-wasm"] }
+
 # Sound output (winmm), the loading screen, and the scene file association (registry, shell).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Time", "Win32_System_Registry", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Controls"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Time", "Win32_System_Registry", "Win32_Security", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input", "Win32_Devices_HumanInterfaceDevice", "Win32_UI_Controls"] }
 # The window handle the Wintab tablet context is opened on.
 raw-window-handle = "0.6"
 
 # Sound output on Linux (a Mac plays through its own AudioToolbox).
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = "0.17"
+# The loading screen.
+x11rb = { version = "0.13", default-features = false, features = ["randr", "resource_manager", "xinput"] }
+# The pinch and the turn of a trackpad (src/linux_pad.rs).
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }
+wayland-cursor = "0.31"
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+wayland-server = "0.31"
+wayland-protocols = { version = "0.32", features = ["server"] }
 
 # The menu of the app on a Mac.
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30", default-features = false }
+# The fingers on its touch screen (src/mac_touch.rs).
+raw-window-handle = "0.6"
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSData", "NSDate", "NSEnumerator", "NSGeometry", "NSSet", "NSTimer"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSButton", "NSControl", "NSWindow", "NSColor", "NSGraphics", "NSImage", "NSImageView", "NSScreen", "objc2-core-foundation", "NSEvent", "NSGestureRecognizer", "NSResponder", "NSTouch", "NSView"] }
 
 # One optimisation unit across crates: a faster, smaller executable; debug information is left out.
 [profile.release]

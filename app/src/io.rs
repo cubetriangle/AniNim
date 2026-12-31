@@ -24,10 +24,45 @@ pub fn save(p: &Project, path: &Path) -> Res<()> {
     done
 }
 fn write_scene(p: &Project, to: &Path, text: &[u8], files: &std::collections::BTreeMap<String, Arc<Vec<u8>>>, png: Option<&[u8]>) -> Res<()> {
+    let f = zip_scene(p, std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(to).map_err(err)?), text, files, png)?;
+    f.into_inner().map_err(err)?.sync_all().map_err(err)
+}
+/// What a browser saves: the same file, with the sounds in it (it knows no other place for them),
+/// under a name it accepts.
+pub const PACKED: &str = "zip";
+pub fn is_packed(p: &Path) -> bool { p.extension().is_some_and(|e| e.eq_ignore_ascii_case(PACKED)) }
+const MEDIA: &str = "media/";
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn pack(p: &Project) -> Res<Vec<u8>> {
+    let (text, mut files) = crate::store::write(p)?;
+    for s in &p.sounds {
+        let Some(n) = s.path.strip_prefix(crate::web::ROOT).ok().and_then(|n| n.to_str()) else { continue };
+        if let Ok(b) = crate::web::read(&s.path) { files.insert(format!("{MEDIA}{}", n.replace('\\', "/")), Arc::new(b)); }
+    }
+    Ok(zip_scene(p, std::io::Cursor::new(vec![]), &text, &files, thumbnail(p).as_deref())?.into_inner())
+}
+/// The place on this computer of a sound that came inside a scene, by its name there.
+fn media_place(name: &str) -> Option<PathBuf> {
+    let (n, file) = name.split_once('/')?;
+    // Nothing but a number, then a plain name: it never leaves the folder.
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) || Path::new(file).file_name()? != file || file.contains(['\\', ':']) { return None }
+    Some(crate::prefs::data_dir()?.join("media").join(n).join(file))
+}
+/// Where a sound saved in a browser is on this computer.
+pub fn unpacked(p: &Path) -> Option<PathBuf> { media_place(p.strip_prefix(crate::web::ROOT).ok()?.to_str()?.replace('\\', "/").as_str()) }
+#[cfg(not(target_arch = "wasm32"))]
+fn unpack_media(name: &str, data: Vec<u8>) {
+    let Some(to) = media_place(name).filter(|t| !t.exists()) else { return };
+    if let Some(d) = to.parent() { let _ = std::fs::create_dir_all(d); }
+    let _ = std::fs::write(to, data);
+}
+#[cfg(target_arch = "wasm32")]
+fn unpack_media(name: &str, data: Vec<u8>) { crate::web::put_sound(&Path::new(crate::web::ROOT).join(name), data) }
+fn zip_scene<W: Write + std::io::Seek>(p: &Project, to: W, text: &[u8], files: &std::collections::BTreeMap<String, Arc<Vec<u8>>>, png: Option<&[u8]>) -> Res<W> {
     let packed = zip::write::SimpleFileOptions::default();
     // Drawings and the preview are compressed already.
     let stored = packed.compression_method(zip::CompressionMethod::Stored);
-    let mut z = zip::ZipWriter::new(std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(to).map_err(err)?));
+    let mut z = zip::ZipWriter::new(to);
     z.start_file("project.json", packed).map_err(err)?;
     z.write_all(text).map_err(err)?;
     // A small picture and the facts the splash screen lists, readable without loading the scene.
@@ -41,8 +76,7 @@ fn write_scene(p: &Project, to: &Path, text: &[u8], files: &std::collections::BT
         z.start_file(name.as_str(), stored).map_err(err)?;
         z.write_all(b).map_err(err)?;
     }
-    let f = z.finish().map_err(err)?.into_inner().map_err(err)?;
-    f.sync_all().map_err(err)
+    z.finish().map_err(err)
 }
 
 /// Width of the preview stored in a scene.
@@ -78,7 +112,11 @@ pub fn load(path: &Path) -> Res<Project> {
 }
 /// The scene as it is in the file.
 fn open(path: &Path) -> Res<Project> {
-    let mut z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path).map_err(err)?)).map_err(err)?;
+    #[cfg(target_arch = "wasm32")]
+    let file = std::io::Cursor::new(crate::web::read(path)?);
+    #[cfg(not(target_arch = "wasm32"))]
+    let file = std::io::BufReader::new(std::fs::File::open(path).map_err(err)?);
+    let mut z = zip::ZipArchive::new(file).map_err(err)?;
     let mut text = vec![];
     z.by_name("project.json").map_err(err)?.read_to_end(&mut text).map_err(err)?;
     let names: Vec<String> = z.file_names().filter(|n| n.starts_with(crate::store::DIR) && !n.ends_with('/')).map(Into::into).collect();
@@ -87,6 +125,12 @@ fn open(path: &Path) -> Res<Project> {
         let mut b = vec![];
         z.by_name(&n).map_err(err)?.read_to_end(&mut b).map_err(err)?;
         files.push((n, b));
+    }
+    let media: Vec<String> = z.file_names().filter(|n| n.starts_with(MEDIA) && !n.ends_with('/')).map(Into::into).collect();
+    for n in media {
+        let mut b = vec![];
+        z.by_name(&n).map_err(err)?.read_to_end(&mut b).map_err(err)?;
+        unpack_media(&n[MEDIA.len()..], b);
     }
     let mut p: Project = crate::store::read(&text, files)?;
     p.split_palette();
@@ -215,7 +259,7 @@ pub struct ExportOptions {
 impl ExportOptions {
     pub fn new(p: &Project) -> Self {
         ExportOptions {
-            format: Format::PngSequence, scale: 1.0, transparent: false, path: PathBuf::new(), frames: Frames::Play, step: 1, fps: p.fps, audio: true,
+            format: Format::PngSequence, scale: 1.0, transparent: p.background[3] == 0, path: PathBuf::new(), frames: Frames::Play, step: 1, fps: p.fps, audio: true,
             advanced: false, tag: Tag::Project, alpha: AlphaMode::Straight, samples: 1, hidden: false,
             sep: ".".into(), digits: 4, frame_numbers: true, per_layer: false, overwrite: true,
             png: PngLevel::Default, tiff_deflate: true, jpeg_quality: 92, gif_loop: true, gif_speed: 10, codec: Codec::H264, crf: 18, speed: Speed::Medium,
@@ -311,7 +355,7 @@ pub fn export(p: Project, o: ExportOptions) -> Job {
     let total = o.targets_count(&p);
     let job = Job { done: Default::default(), total, cancel: Default::default(), result: Default::default() };
     let (done, cancel, result) = (job.done.clone(), job.cancel.clone(), job.result.clone());
-    std::thread::spawn(move || {
+    crate::web::spawn(move || {
         let r = run(&p, &o, &done, &cancel);
         if let Ok(mut g) = result.lock() { *g = Some(r) }
     });
@@ -332,7 +376,7 @@ fn tag_png(png: &[u8], profile: crate::model::Profile) -> Vec<u8> {
 /// One frame as written: rendered larger and averaged down when supersampled.
 pub fn render_out(p: &Project, o: &ExportOptions, f: usize) -> tiny_skia::Pixmap {
     let n = o.samples.clamp(1, 4);
-    let pm = render_frame(p, f, o.scale * n as f32, !o.keeps_alpha());
+    let pm = crate::render::render_out(p, f, o.scale * n as f32, o.keeps_alpha());
     if n == 1 { return pm }
     let (w, h) = o.size(p);
     let mut out = crate::node_fx::blank(w, h);
@@ -634,6 +678,26 @@ mod tests {
             }
         }
     }
+    /// A scene saved in a browser brings its sounds along, and becomes a new one here.
+    #[test]
+    fn a_scene_from_a_browser_opens_with_its_sound() {
+        let d = std::env::temp_dir().join(format!("aninim-packed-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut p = Project::new();
+        p.name = "from the tablet".into();
+        p.add_sound("voice", PathBuf::from("/web/1767052800123/voice.mp3"), 0, 1.0);
+        let (text, mut files) = crate::store::write(&p).unwrap();
+        for n in ["media/1767052800123/voice.mp3", "media/../../out.mp3", "media/12/../out.mp3"] { files.insert(n.into(), Arc::new(b"sound".to_vec())); }
+        let f = d.join("a.anm.zip");
+        std::fs::write(&f, zip_scene(&p, std::io::Cursor::new(vec![]), &text, &files, None).unwrap().into_inner()).unwrap();
+        let mut st = crate::app::Studio::new();
+        st.load(f.clone());
+        assert_eq!(std::fs::read(&st.project.sounds[0].path).unwrap(), b"sound", "{:?}", st.status);
+        assert!(st.project.name == "from the tablet" && !st.untouched(), "a new scene, still to be saved");
+        for n in ["../x.mp3", "12/../x.mp3", "12/a/b.mp3", "/x.mp3", "1a/x.mp3", "12/c:x.mp3"] { assert_eq!(media_place(n), None, "{n}") }
+        assert!(!pack(&p).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(d);
+    }
     fn names(f: &Path) -> Vec<String> { zip::ZipArchive::new(std::fs::File::open(f).unwrap()).unwrap().file_names().filter(|n| n.starts_with(crate::store::DIR)).map(Into::into).collect() }
     use crate::model::Drawing;
     #[test]
@@ -774,7 +838,7 @@ mod tests {
         }
         let all = |p: &Project| p.levels.values().flat_map(|l| l.drawings.values()).map(|d| d.bytes()).sum::<usize>() as f32 / 1e6;
         let f = dir("weight").join("a.anm");
-        let time = |n: &str, f: &mut dyn FnMut()| { let t = std::time::Instant::now(); f(); eprintln!("{n}: {:.0} ms", t.elapsed().as_secs_f32() * 1000.0) };
+        let time = |n: &str, f: &mut dyn FnMut()| { let t = web_time::Instant::now(); f(); eprintln!("{n}: {:.0} ms", t.elapsed().as_secs_f32() * 1000.0) };
         eprintln!("memory: {:.0} MB (whole canvases: {:.0} MB)", all(&p), 100.0 * 1920.0 * 1080.0 * 4.0 / 1e6);
         time("first save", &mut || save(&p, &f).unwrap());
         p.drawing_mut(0, 0).unwrap().edit_raster().unwrap().px[3] = 255;

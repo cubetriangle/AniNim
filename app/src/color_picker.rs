@@ -63,6 +63,7 @@ pub fn show_with(ui: &mut Ui, st: &mut State, c: &mut [u8; 4], most: f32, extra:
     let size = ui.available_width().min(most).clamp(110.0, 196.0);
     ui.vertical_centered(|ui| {
         let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click_and_drag());
+        crate::widgets::holds(ui, rect);
         let o = rect.center();
         let (outer, inner) = (size / 2.0, size / 2.0 - 15.0);
         let disc = inner - 8.0;
