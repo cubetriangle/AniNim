@@ -81,10 +81,12 @@ pub struct Touches {
     stops: bool,
     /// A long press is a right click.
     long: bool,
+    /// The window tells every touch a second time, as the mouse, a pen's too: a browser.
+    twice: bool,
 }
 impl Default for Touches {
     fn default() -> Self {
-        Touches { mode: Mode::Idle, down: vec![], held: vec![], since: 0.0, spread: 0.0, apart: VecDeque::new(), most: 0, slid: false, left: false, steps: VecDeque::new(), said: None, nav: None, lean: 0.0, turned: 0.0, pressed: false, pens: vec![], list: None, scroll: Vec2::ZERO, ways: VecDeque::new(), glide: None, stops: false, long: cfg!(any(target_arch = "wasm32", target_os = "macos")) }
+        Touches { mode: Mode::Idle, down: vec![], held: vec![], since: 0.0, spread: 0.0, apart: VecDeque::new(), most: 0, slid: false, left: false, steps: VecDeque::new(), said: None, nav: None, lean: 0.0, turned: 0.0, pressed: false, pens: vec![], list: None, scroll: Vec2::ZERO, ways: VecDeque::new(), glide: None, stops: false, long: cfg!(any(target_arch = "wasm32", target_os = "macos")), twice: cfg!(target_arch = "wasm32") }
     }
 }
 
@@ -131,7 +133,7 @@ impl Touches {
         let pens = std::mem::take(&mut self.pens);
         let finger = |e: &Event| matches!(e, Event::Touch { id, .. } if !pens.contains(id));
         self.pens = pens.iter().copied().filter(|p| !raw.events.iter().any(|e| matches!(e, Event::Touch { id, phase: TouchPhase::End | TouchPhase::Cancel, .. } if id == p))).collect();
-        if self.mode == Mode::Idle && self.steps.is_empty() && !self.long {
+        if self.mode == Mode::Idle && self.steps.is_empty() && !self.twice {
             if self.pressed || !raw.events.iter().any(finger) {
                 // The mouse or a pen at work. A palm beside it is left out, with the pointer the
                 // window makes of it.
@@ -356,7 +358,7 @@ mod tests {
     /// Frames of 10 ms; fingers have no force, pens have one.
     struct Desk { t: Touches, now: f64, said: Vec<Said>, seen: Vec<Event>, nav: Vec<Nav>, scrolled: Vec2 }
     impl Desk {
-        fn new(long: bool) -> Self { Desk { t: Touches { long, ..Default::default() }, now: 1.0, said: vec![], seen: vec![], nav: vec![], scrolled: Vec2::ZERO } }
+        fn new(long: bool) -> Self { Desk { t: Touches { long, twice: long, ..Default::default() }, now: 1.0, said: vec![], seen: vec![], nav: vec![], scrolled: Vec2::ZERO } }
         fn frame(&mut self, events: Vec<Event>) {
             self.now += 0.01;
             let mut raw = RawInput { time: Some(self.now), events, ..Default::default() };
@@ -532,6 +534,23 @@ mod tests {
         assert_eq!(d.said, [Said::LetGo]);
         let at: Vec<f32> = d.seen.iter().filter_map(|e| match e { Event::PointerButton { pos, pressed: true, .. } => Some(pos.x), _ => None }).collect();
         assert_eq!(at, [50.0, 200.0]);
+    }
+    /// A Mac with a touch screen: long presses count, and the pen of a tablet comes as the mouse.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_palm_does_not_cut_a_stroke_of_the_mouse() {
+        let mut d = Desk::new(true);
+        d.t.twice = false;
+        let at = |i: usize| pos2(10.0 * i as f32, 300.0);
+        d.frame(vec![Event::PointerMoved(at(0)), press(at(0), true, Default::default())]);
+        for i in 1..=20 {
+            let mut e = vec![Event::PointerMoved(at(i))];
+            if i >= 5 { e.push(Event::Touch { device_id: TouchDeviceId(0), id: TouchId(9), phase: if i == 5 { Start } else { Move }, pos: pos2(500.0, 500.0), force: None }) }
+            d.frame(e);
+        }
+        d.frame(vec![press(at(20), false, Default::default())]);
+        let moves = d.seen.iter().filter(|e| matches!(e, Event::PointerMoved(p) if p.y == 300.0)).count();
+        assert_eq!((moves, d.presses(PointerButton::Primary), d.presses(PointerButton::Secondary), d.said.len()), (21, 1, 0, 0));
     }
     #[cfg(not(windows))]
     #[test]
